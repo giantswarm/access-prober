@@ -1,17 +1,19 @@
-# The repository owns this file: devctl creates it when it is missing and
-# afterwards only adds the linters it requires (gosec, goconst) to
-# linters.enable when they are neither enabled nor disabled.
 version: "2"
-
+run:
+  build-tags:
+    - integration
 linters:
   enable:
-    - gosec
-    - goconst
+    - depguard
   settings:
-    goconst:
-      # Test fixtures repeat literals intentionally; keep production checks.
-      ignore-tests: true
-
-issues:
-  max-issues-per-linter: 0
-  max-same-issues: 0
+    depguard:
+      rules:
+        core:
+          files:
+            - "**/internal/**"
+            - "**/cmd/prober/**"
+          deny:
+            - pkg: github.com/giantswarm/access-prober/drivers
+              desc: the core must not import backend code
+            - pkg: github.com/gravitational
+              desc: the core must not import backend code

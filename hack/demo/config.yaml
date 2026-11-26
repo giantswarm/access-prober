@@ -1,0 +1,11 @@
+interval: 10s
+timeout: 5s
+backends:
+  - name: local
+    driver:
+      address: 127.0.0.1:9090
+    targets:
+      - name: demo
+        kind: kube
+        params:
+          namespace: access-prober

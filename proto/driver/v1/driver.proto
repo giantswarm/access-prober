@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package accessprober.driver.v1;
+
+option go_package = "github.com/giantswarm/access-prober/gen/driver/v1;driverv1";
+
+service Driver {
+  // Info describes the driver and the backend behind it.
+  //
+  // The driver must answer Info whenever the driver process itself is
+  // healthy, including when the backend is unreachable: it then returns the
+  // last known versions, or none. The core treats an Info error as a local
+  // disruption and reports every probe of that backend as skipped.
+  rpc Info(InfoRequest) returns (InfoResponse);
+  rpc KubeEndpoint(KubeEndpointRequest) returns (KubeEndpointResponse);
+}
+
+enum Capability {
+  CAPABILITY_UNSPECIFIED = 0;
+  CAPABILITY_KUBE = 1;
+  CAPABILITY_NODE = 2;
+  CAPABILITY_CREDENTIALS = 3;
+  CAPABILITY_INVENTORY = 4;
+  CAPABILITY_REGISTRATION = 5;
+}
+
+message InfoRequest {}
+
+message ComponentVersion {
+  string component = 1;
+  string version = 2;
+}
+
+message InfoResponse {
+  string backend_kind = 1;
+  string driver_version = 2;
+  // Server components of the backend.
+  //
+  // component must be unique within one response. A component appearing more
+  // than once, as it might during a rolling upgrade, is not supported yet.
+  repeated ComponentVersion versions = 3;
+  repeated Capability capabilities = 4;
+}
+
+message KubeEndpointRequest {
+  string target = 1;
+}
+
+message KubeEndpointResponse {
+  // Plain client-go can use this as rest.Config.Host.
+  string url = 1;
+  // Empty for plain HTTP.
+  bytes ca_pem = 2;
+  // Empty when the endpoint needs none.
+  string bearer_token = 3;
+}
