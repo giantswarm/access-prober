@@ -9,9 +9,9 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	dto "github.com/prometheus/client_model/go"
 
 	"github.com/giantswarm/access-prober/internal/check"
-	"github.com/giantswarm/access-prober/internal/driver"
 	"github.com/giantswarm/access-prober/internal/metrics"
 	"github.com/giantswarm/access-prober/internal/probe"
 )
@@ -22,6 +22,50 @@ func (n named) Name() string                                  { return string(n)
 func (n named) TargetKind() string                            { return "kube" }
 func (n named) Requires() []check.Capability                  { return nil }
 func (n named) Run(context.Context, check.Input) check.Result { return check.Pass("") }
+
+// info returns a healthy BackendInfo of kind direct with the given versions,
+// as (component, version) pairs.
+func info(driverVersion string, pairs ...string) check.BackendInfo {
+	i := check.BackendInfo{BackendKind: "direct", DriverVersion: driverVersion, State: check.BackendHealthy}
+	for k := 0; k+1 < len(pairs); k += 2 {
+		i.Versions = append(i.Versions, check.ComponentVersion{Component: pairs[k], Version: pairs[k+1]})
+	}
+	return i
+}
+
+// gaugeValue returns the value of the one series of family name whose labels
+// include every given label, and whether such a series exists.
+func gaugeValue(t *testing.T, reg prometheus.Gatherer, name string, labels map[string]string) (float64, bool) {
+	t.Helper()
+	mfs, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mf := range mfs {
+		if mf.GetName() != name {
+			continue
+		}
+		for _, m := range mf.GetMetric() {
+			if hasLabels(m, labels) {
+				return m.GetGauge().GetValue(), true
+			}
+		}
+	}
+	return 0, false
+}
+
+func hasLabels(m *dto.Metric, want map[string]string) bool {
+	got := map[string]string{}
+	for _, lp := range m.GetLabel() {
+		got[lp.GetName()] = lp.GetValue()
+	}
+	for k, v := range want {
+		if got[k] != v {
+			return false
+		}
+	}
+	return true
+}
 
 func TestStatusIsAStateSetAndFlipsCleanly(t *testing.T) {
 	reg := prometheus.NewRegistry()
@@ -95,9 +139,9 @@ access_prober_check_observation{backend="b",check="kube-api",client_kind="",clie
 func TestBackendInfoReplacesOldVersions(t *testing.T) {
 	reg := prometheus.NewRegistry()
 	s := metrics.New(reg)
-	s.RecordBackend("b", driver.Info{BackendKind: "direct", DriverVersion: "0.1.0", Versions: map[string]string{"auth": "18.11.13"}}, true)
-	s.RecordBackend("b", driver.Info{BackendKind: "direct", DriverVersion: "0.1.0", Versions: map[string]string{"auth": "18.12.0"}}, true)
-	s.RecordBackend("b", driver.Info{}, false) // down: info stays, up drops
+	s.RecordBackend("b", info("0.1.0", "auth", "18.11.13"), true)
+	s.RecordBackend("b", info("0.1.0", "auth", "18.12.0"), true)
+	s.RecordBackend("b", check.BackendInfo{}, false) // down: info stays, up drops
 
 	want := `
 # HELP access_prober_backend_info Versions of the server components of a backend.
@@ -116,11 +160,82 @@ access_prober_driver_up{backend="b"} 0
 func TestBackendInfoDropsRemovedComponents(t *testing.T) {
 	reg := prometheus.NewRegistry()
 	s := metrics.New(reg)
-	s.RecordBackend("b", driver.Info{BackendKind: "direct", DriverVersion: "1", Versions: map[string]string{"auth": "1", "proxy": "1"}}, true)
-	s.RecordBackend("b", driver.Info{BackendKind: "direct", DriverVersion: "1", Versions: map[string]string{"auth": "1"}}, true)
-	s.RecordBackend("other", driver.Info{BackendKind: "direct", DriverVersion: "1", Versions: map[string]string{"auth": "2"}}, true)
+	s.RecordBackend("b", info("1", "auth", "1", "proxy", "1"), true)
+	s.RecordBackend("b", info("1", "auth", "1"), true)
+	s.RecordBackend("other", info("1", "auth", "2"), true)
 	if n := testutil.CollectAndCount(reg, "access_prober_backend_info"); n != 2 {
 		t.Fatalf("got %d series, want 2", n)
+	}
+}
+
+func TestBackendStateIsAStateSet(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	s := metrics.New(reg)
+	s.RecordBackend("b", check.BackendInfo{State: check.BackendHealthy}, true)
+	s.RecordBackend("b", check.BackendInfo{State: check.BackendRejected, StateMessage: "x509"}, true)
+	want := `
+# HELP access_prober_backend_state State of the driver's own session with the backend: 1 for the current state, 0 for the others.
+# TYPE access_prober_backend_state gauge
+access_prober_backend_state{backend="b",state="healthy"} 0
+access_prober_backend_state{backend="b",state="rejected"} 1
+access_prober_backend_state{backend="b",state="unknown"} 0
+access_prober_backend_state{backend="b",state="unreachable"} 0
+`
+	if err := testutil.GatherAndCompare(reg, strings.NewReader(want), "access_prober_backend_state"); err != nil {
+		t.Fatal(err)
+	}
+
+	s.RecordBackend("b", check.BackendInfo{}, false) // driver down
+	for _, st := range check.BackendStates() {
+		wantV := 0.0
+		if st == check.BackendUnknown {
+			wantV = 1
+		}
+		got, ok := gaugeValue(t, reg, "access_prober_backend_state", map[string]string{"backend": "b", "state": string(st)})
+		if !ok || got != wantV {
+			t.Errorf("%s = %v (present %v), want %v", st, got, ok, wantV)
+		}
+	}
+}
+
+func TestBackendDownKeepsInfoAndSetsStateUnknown(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	s := metrics.New(reg)
+	s.RecordBackend("b", info("1", "auth", "1"), true)
+	s.RecordBackend("b", check.BackendInfo{State: check.BackendHealthy}, false) // up false wins over any state
+	if got, ok := gaugeValue(t, reg, "access_prober_backend_state", map[string]string{"backend": "b", "state": "unknown"}); !ok || got != 1 {
+		t.Fatalf("unknown = %v (present %v), want 1", got, ok)
+	}
+	if got, _ := gaugeValue(t, reg, "access_prober_backend_state", map[string]string{"backend": "b", "state": "healthy"}); got != 0 {
+		t.Fatalf("healthy = %v, want 0", got)
+	}
+	if n := testutil.CollectAndCount(reg, "access_prober_backend_info"); n != 1 {
+		t.Fatalf("got %d info series, want 1", n)
+	}
+}
+
+func TestBackendInfoHoldsTwoVersionsOfOneComponent(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	s := metrics.New(reg)
+	s.RecordBackend("b", info("1", "proxy", "18.11.13", "proxy", "18.12.0"), true)
+	want := `
+# HELP access_prober_backend_info Versions of the server components of a backend.
+# TYPE access_prober_backend_info gauge
+access_prober_backend_info{backend="b",backend_kind="direct",component="proxy",driver_version="1",version="18.11.13"} 1
+access_prober_backend_info{backend="b",backend_kind="direct",component="proxy",driver_version="1",version="18.12.0"} 1
+`
+	if err := testutil.GatherAndCompare(reg, strings.NewReader(want), "access_prober_backend_info"); err != nil {
+		t.Fatal(err)
+	}
+
+	s.RecordBackend("b", info("1", "proxy", "18.12.0"), true) // the rollout finished
+	want = `
+# HELP access_prober_backend_info Versions of the server components of a backend.
+# TYPE access_prober_backend_info gauge
+access_prober_backend_info{backend="b",backend_kind="direct",component="proxy",driver_version="1",version="18.12.0"} 1
+`
+	if err := testutil.GatherAndCompare(reg, strings.NewReader(want), "access_prober_backend_info"); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -143,7 +258,7 @@ func TestConcurrentRecording(t *testing.T) {
 					r.Observations = nil
 				}
 				s.RecordResult(p, r, time.Millisecond)
-				s.RecordBackend("b", driver.Info{BackendKind: "direct", DriverVersion: "1", Versions: map[string]string{"auth": string(rune('a' + (i+j)%3))}}, j%5 != 0)
+				s.RecordBackend("b", info("1", "auth", string(rune('a'+(i+j)%3))), j%5 != 0)
 			}
 		}()
 	}
@@ -210,7 +325,7 @@ func TestScrapeNeverSeesHalfAppliedInfoSwap(t *testing.T) {
 	reg := prometheus.NewRegistry()
 	s := metrics.New(reg)
 	rec := func(v string) {
-		s.RecordBackend("b", driver.Info{BackendKind: "direct", DriverVersion: "1", Versions: map[string]string{"auth": v}}, true)
+		s.RecordBackend("b", info("1", "auth", v), true)
 	}
 	rec("a")
 
@@ -246,6 +361,58 @@ func TestScrapeNeverSeesHalfAppliedInfoSwap(t *testing.T) {
 		}
 		if n != 1 {
 			t.Fatalf("half-applied swap: %d info series", n)
+		}
+	}
+}
+
+func TestScrapeNeverSeesHalfAppliedStateFlip(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	s := metrics.New(reg)
+	s.RecordBackend("b", check.BackendInfo{State: check.BackendHealthy}, true)
+
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 20000; i++ {
+			switch i % 3 {
+			case 0:
+				s.RecordBackend("b", check.BackendInfo{State: check.BackendRejected}, true)
+			case 1:
+				s.RecordBackend("b", check.BackendInfo{}, false)
+			default:
+				s.RecordBackend("b", check.BackendInfo{State: check.BackendHealthy}, true)
+			}
+		}
+		close(stop)
+	}()
+	for {
+		select {
+		case <-stop:
+			<-done
+			return
+		default:
+		}
+		mfs, err := reg.Gather()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, mf := range mfs {
+			if mf.GetName() != "access_prober_backend_state" {
+				continue
+			}
+			ones, zeros := 0, 0
+			for _, m := range mf.GetMetric() {
+				switch m.GetGauge().GetValue() {
+				case 1:
+					ones++
+				case 0:
+					zeros++
+				}
+			}
+			if ones != 1 || zeros != 3 {
+				t.Fatalf("half-applied flip: %d series at 1, %d at 0", ones, zeros)
+			}
 		}
 	}
 }

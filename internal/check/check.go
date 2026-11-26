@@ -35,6 +35,44 @@ const (
 	CapabilityRegistration Capability = "registration"
 )
 
+// BackendState is the state of a driver's own session with its backend.
+type BackendState string
+
+const (
+	BackendHealthy     BackendState = "healthy"
+	BackendUnreachable BackendState = "unreachable"
+	BackendRejected    BackendState = "rejected"
+	BackendUnknown     BackendState = "unknown"
+)
+
+// BackendStates returns every backend state, in declaration order.
+func BackendStates() []BackendState {
+	return []BackendState{BackendHealthy, BackendUnreachable, BackendRejected, BackendUnknown}
+}
+
+// ComponentVersion is one server component of a backend and a version of it.
+type ComponentVersion struct{ Component, Version string }
+
+// BackendInfo describes a driver and the backend behind it.
+type BackendInfo struct {
+	BackendKind   string
+	DriverVersion string
+	Versions      []ComponentVersion // sorted by component, then version; exact duplicates removed
+	Capabilities  map[Capability]bool
+	State         BackendState // never empty; BackendUnknown when the driver sent none
+	StateMessage  string
+}
+
+// Supports reports whether every given capability is offered.
+func (i BackendInfo) Supports(caps ...Capability) bool {
+	for _, c := range caps {
+		if !i.Capabilities[c] {
+			return false
+		}
+	}
+	return true
+}
+
 // Result is what a check run reports.
 type Result struct {
 	Status       Status
@@ -65,6 +103,7 @@ func Unsupported(format string, args ...any) Result {
 // Target describes what a check runs against.
 type Target struct {
 	Name          string
+	Ref           string // the target as the backend's driver knows it
 	Kind          string // "kube" or "node"
 	Source        string // "existing" or "managed"
 	ClientKind    string
@@ -75,7 +114,9 @@ type Target struct {
 // Backend is everything a check may ask of a driver.
 type Backend interface {
 	Name() string
-	KubeEndpoint(ctx context.Context, target string) (*rest.Config, error)
+	// KubeEndpoint returns a client config reaching the API of the target
+	// with the given ref.
+	KubeEndpoint(ctx context.Context, ref string) (*rest.Config, error)
 }
 
 // Input is handed to a check on each run.

@@ -17,3 +17,5 @@ linters:
               desc: the core must not import backend code
             - pkg: github.com/gravitational
               desc: the core must not import backend code
+            - pkg: k8s.io/client-go/tools/clientcmd
+              desc: the core must not load kubeconfigs; targets are reached through a driver

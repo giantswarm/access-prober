@@ -29,7 +29,7 @@ func testConfig(listen string) config.Config {
 			Name:   "nobody",
 			Driver: config.Driver{Address: "127.0.0.1:1"},
 			Targets: []config.Target{{
-				Name: "t", Kind: "kube", Source: "existing",
+				Name: "t", Ref: "t", Kind: "kube", Source: "existing",
 			}},
 		}},
 	}
@@ -157,7 +157,7 @@ func (b *syncBuffer) String() string {
 
 func TestRunLogsProbeSummaryAndTargetsWithoutProbes(t *testing.T) {
 	cfg := testConfig("127.0.0.1:0")
-	cfg.Backends[0].Targets = append(cfg.Backends[0].Targets, config.Target{Name: "n", Kind: "node", Source: "existing"})
+	cfg.Backends[0].Targets = append(cfg.Backends[0].Targets, config.Target{Name: "n", Ref: "n", Kind: "node", Source: "existing"})
 
 	var buf syncBuffer
 	ctx, cancel := context.WithCancel(context.Background())

@@ -28,6 +28,10 @@ import (
 	"github.com/giantswarm/access-prober/test/envtest"
 )
 
+// demoRef is the ref the driver knows target "demo" by. It differs from the
+// name, so the test fails if the two are ever confused.
+const demoRef = "demo.example.com"
+
 func series(status string) string {
 	return `access_prober_check_status{backend="local",check="kube-api",client_kind="",client_version="",status="` +
 		status + `",target="demo",target_kind="kube",target_source="existing"}`
@@ -87,7 +91,7 @@ func (d *testDriver) serve() {
 	d.gs = gs
 }
 
-// startDriver serves a direct driver for target "demo" on loopback ports. The
+// startDriver serves a direct driver for target demoRef on loopback ports. The
 // gRPC port is chosen once, so a restarted server comes back on the same
 // address.
 func startDriver(t *testing.T, cfg *rest.Config) *testDriver {
@@ -97,7 +101,7 @@ func startDriver(t *testing.T, cfg *rest.Config) *testDriver {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := direct.New([]direct.Target{{Name: "demo", Config: cfg}}, "http://"+httpLis.Addr().String(), "v-e2e")
+	srv, err := direct.New([]direct.Target{{Ref: demoRef, Config: cfg}}, "http://"+httpLis.Addr().String(), "v-e2e")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +143,7 @@ func startProber(t *testing.T, cfg *rest.Config) (string, *testDriver) {
 			Name:   "local",
 			Driver: config.Driver{Address: d.addr},
 			Targets: []config.Target{{
-				Name: "demo", Kind: "kube", Source: "existing",
+				Name: "demo", Ref: demoRef, Kind: "kube", Source: "existing",
 				Params: map[string]string{"namespace": "access-prober"},
 			}},
 		}},
@@ -174,7 +178,8 @@ func TestLoopEndToEnd(t *testing.T) {
 		m := scrape(t, addr)
 		return strings.Contains(m, series("pass")+" 1") &&
 			strings.Contains(m, `access_prober_driver_up{backend="local"} 1`) &&
-			strings.Contains(m, `access_prober_backend_info{backend="local",backend_kind="direct"`)
+			strings.Contains(m, `access_prober_backend_info{backend="local",backend_kind="direct"`) &&
+			strings.Contains(m, `access_prober_backend_state{backend="local",state="healthy"} 1`)
 	})
 
 	d.stop() // the gRPC server goes away
@@ -184,7 +189,8 @@ func TestLoopEndToEnd(t *testing.T) {
 		return strings.Contains(m, series("skipped")+" 1") &&
 			strings.Contains(m, series("pass")+" 0") &&
 			strings.Contains(m, series("fail")+" 0") &&
-			strings.Contains(m, `access_prober_driver_up{backend="local"} 0`)
+			strings.Contains(m, `access_prober_driver_up{backend="local"} 0`) &&
+			strings.Contains(m, `access_prober_backend_state{backend="local",state="unknown"} 1`)
 	})
 
 	d.serve() // the driver comes back on the same address
@@ -193,7 +199,8 @@ func TestLoopEndToEnd(t *testing.T) {
 		m := scrape(t, addr)
 		return strings.Contains(m, series("pass")+" 1") &&
 			strings.Contains(m, series("skipped")+" 0") &&
-			strings.Contains(m, `access_prober_driver_up{backend="local"} 1`)
+			strings.Contains(m, `access_prober_driver_up{backend="local"} 1`) &&
+			strings.Contains(m, `access_prober_backend_state{backend="local",state="healthy"} 1`)
 	})
 }
 

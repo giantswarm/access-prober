@@ -15,6 +15,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 
 	"github.com/giantswarm/access-prober/internal/check"
 )
@@ -23,7 +24,16 @@ const (
 	checkName        = "kube-api"
 	defaultNamespace = "access-prober"
 	nonceKey         = "nonce"
+	userAgent        = "access-prober/kube-api"
 )
+
+// clientConfig returns a copy of cfg that marks the check's requests in the
+// target's audit log. The driver's config is left untouched.
+func clientConfig(cfg *rest.Config) *rest.Config {
+	out := rest.CopyConfig(cfg)
+	out.UserAgent = userAgent
+	return out
+}
 
 type kubeAPI struct{}
 
@@ -41,11 +51,11 @@ func ObjectName(probeID string) string {
 }
 
 func (kubeAPI) Run(ctx context.Context, in check.Input) check.Result {
-	cfg, err := in.Backend.KubeEndpoint(ctx, in.Target.Name)
+	cfg, err := in.Backend.KubeEndpoint(ctx, in.Target.Ref)
 	if err != nil {
 		return check.Fail("endpoint: %v", err)
 	}
-	cs, err := kubernetes.NewForConfig(cfg)
+	cs, err := kubernetes.NewForConfig(clientConfig(cfg))
 	if err != nil {
 		return check.Fail("endpoint: %v", err)
 	}
@@ -102,7 +112,7 @@ func (kubeAPI) Run(ctx context.Context, in check.Input) check.Result {
 		return check.Fail("identity: expected user %q, got %q", want, user)
 	}
 
-	res := check.Pass("ok")
+	res := check.Pass("ok as " + user)
 	res.Observations = map[string]float64{"roundtrip_seconds": time.Since(start).Seconds()}
 	return res
 }

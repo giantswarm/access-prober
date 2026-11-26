@@ -9,7 +9,6 @@ import (
 	dto "github.com/prometheus/client_model/go"
 
 	"github.com/giantswarm/access-prober/internal/check"
-	"github.com/giantswarm/access-prober/internal/driver"
 	"github.com/giantswarm/access-prober/internal/probe"
 	"github.com/giantswarm/access-prober/internal/runner"
 )
@@ -26,12 +25,13 @@ type infoKey struct {
 // Sink exposes probe results and backend info as Prometheus metrics. It is
 // safe for concurrent use.
 type Sink struct {
-	status      *prometheus.GaugeVec
-	duration    *prometheus.GaugeVec
-	lastRun     *prometheus.GaugeVec
-	observation *prometheus.GaugeVec
-	driverUp    *prometheus.GaugeVec
-	backendInfo *prometheus.GaugeVec
+	status       *prometheus.GaugeVec
+	duration     *prometheus.GaugeVec
+	lastRun      *prometheus.GaugeVec
+	observation  *prometheus.GaugeVec
+	driverUp     *prometheus.GaugeVec
+	backendInfo  *prometheus.GaugeVec
+	backendState *prometheus.GaugeVec
 
 	mu           sync.RWMutex                      // writers Lock, Collect RLocks
 	observations map[[7]string]map[string]struct{} // probe labels -> observation names exported
@@ -65,6 +65,10 @@ func New(reg prometheus.Registerer) *Sink {
 			Name: "access_prober_backend_info",
 			Help: "Versions of the server components of a backend.",
 		}, []string{"backend", "backend_kind", "driver_version", "component", "version"}),
+		backendState: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "access_prober_backend_state",
+			Help: "State of the driver's own session with the backend: 1 for the current state, 0 for the others.",
+		}, []string{"backend", "state"}),
 		observations: map[[7]string]map[string]struct{}{},
 		infos:        map[string]map[infoKey]struct{}{},
 	}
@@ -109,11 +113,24 @@ func (s *Sink) RecordResult(p probe.Probe, r check.Result, d time.Duration) {
 	}
 }
 
-// RecordBackend records whether a backend's driver is up and, when it is, the
-// versions it reported. A down backend keeps its last info series.
-func (s *Sink) RecordBackend(backend string, info driver.Info, up bool) {
+// RecordBackend records whether a backend's driver is up, the state of its
+// session with the backend and, when it is up, the versions it reported. A
+// down backend keeps its last info series and its state is unknown.
+func (s *Sink) RecordBackend(backend string, info check.BackendInfo, up bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	state := info.State
+	if !up || state == "" {
+		state = check.BackendUnknown
+	}
+	for _, st := range check.BackendStates() {
+		v := 0.0
+		if st == state {
+			v = 1
+		}
+		s.backendState.WithLabelValues(backend, string(st)).Set(v)
+	}
 
 	if !up {
 		s.driverUp.WithLabelValues(backend).Set(0)
@@ -122,8 +139,8 @@ func (s *Sink) RecordBackend(backend string, info driver.Info, up bool) {
 	s.driverUp.WithLabelValues(backend).Set(1)
 
 	cur := make(map[infoKey]struct{}, len(info.Versions))
-	for component, version := range info.Versions {
-		k := infoKey{info.BackendKind, info.DriverVersion, component, version}
+	for _, cv := range info.Versions {
+		k := infoKey{info.BackendKind, info.DriverVersion, cv.Component, cv.Version}
 		s.backendInfo.WithLabelValues(backend, k.backendKind, k.driverVersion, k.component, k.version).Set(1)
 		cur[k] = struct{}{}
 	}
@@ -157,6 +174,7 @@ func (c collector) vecs() []namedVec {
 		{s.observation, withName},
 		{s.driverUp, []string{"backend"}},
 		{s.backendInfo, []string{"backend", "backend_kind", "driver_version", "component", "version"}},
+		{s.backendState, []string{"backend", "state"}},
 	}
 }
 

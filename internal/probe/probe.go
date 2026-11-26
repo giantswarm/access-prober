@@ -23,7 +23,8 @@ func (p Probe) ID() string {
 }
 
 // Expand returns one probe per backend, target and check whose TargetKind
-// equals the target's kind, sorted by ID.
+// equals the target's kind, sorted by ID. A target without a Ref gets its Name
+// as the ref, so an empty ref never reaches a driver.
 func Expand(cfg config.Config, checks []check.Check) []Probe {
 	var probes []Probe
 	for _, b := range cfg.Backends {
@@ -32,10 +33,15 @@ func Expand(cfg config.Config, checks []check.Check) []Probe {
 				if c.TargetKind() != t.Kind {
 					continue
 				}
+				ref := t.Ref
+				if ref == "" {
+					ref = t.Name
+				}
 				probes = append(probes, Probe{
 					Backend: b.Name,
 					Target: check.Target{
 						Name:          t.Name,
+						Ref:           ref,
 						Kind:          t.Kind,
 						Source:        t.Source,
 						ClientKind:    t.ClientKind,

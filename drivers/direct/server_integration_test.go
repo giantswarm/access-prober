@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"google.golang.org/grpc"
@@ -62,20 +63,26 @@ func TestInfoReportsKubeCapability(t *testing.T) {
 	if info.BackendKind != "direct" || !info.Supports(check.CapabilityKube) || info.Supports(check.CapabilityNode) {
 		t.Fatalf("got %+v", info)
 	}
-	if info.DriverVersion != "v-test" || info.Versions["direct"] != "v-test" {
+	if info.DriverVersion != "v-test" || !slices.Equal(info.Versions, []check.ComponentVersion{{Component: "direct", Version: "v-test"}}) {
 		t.Fatalf("versions: got %+v", info)
+	}
+	if info.State != check.BackendHealthy {
+		t.Fatalf("state: got %q", info.State)
 	}
 }
 
 func TestKubeEndpointReachesTheTargetAPI(t *testing.T) {
 	cfg := envtest.Start(t)
-	c := startDirect(t, []direct.Target{{Name: "k", Config: cfg}})
+	c := startDirect(t, []direct.Target{{Ref: "k", Config: cfg}})
 	ep, err := c.KubeEndpoint(context.Background(), "k")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ep.BearerToken != "" || len(ep.CAData) != 0 {
-		t.Fatalf("endpoint leaks credentials: %+v", ep)
+	if ep.BearerToken == "" {
+		t.Fatalf("endpoint carries no token: %+v", ep)
+	}
+	if len(ep.CAData) != 0 {
+		t.Fatalf("endpoint carries a CA: %+v", ep)
 	}
 	cs := kubernetes.NewForConfigOrDie(ep)
 	if _, err := cs.Discovery().ServerVersion(); err != nil {
@@ -94,7 +101,7 @@ func TestKubeEndpointReachesTheTargetAPI(t *testing.T) {
 	}
 }
 
-func TestKubeEndpointUnknownTarget(t *testing.T) {
+func TestKubeEndpointUnknownRef(t *testing.T) {
 	c := startDirect(t, nil)
 	_, err := c.KubeEndpoint(context.Background(), "nope")
 	if status.Code(err) != codes.NotFound {
@@ -103,12 +110,14 @@ func TestKubeEndpointUnknownTarget(t *testing.T) {
 }
 
 func TestHandlerUnknownTargetIs404(t *testing.T) {
-	srv, err := direct.New(nil, "http://example.invalid", "v")
+	srv, err := direct.New([]direct.Target{{Ref: "k", Config: &rest.Config{Host: "http://127.0.0.1:1"}}}, "http://example.invalid", "v")
 	if err != nil {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/targets/nope/version", nil))
+	req := httptest.NewRequest(http.MethodGet, "/targets/nope/version", nil)
+	req.Header.Set("Authorization", "Bearer "+driverToken(t, srv))
+	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("got %d", rec.Code)
 	}
@@ -120,10 +129,11 @@ func TestNewRejectsBadInput(t *testing.T) {
 		targets []direct.Target
 		url     string
 	}{
-		"duplicate name": {[]direct.Target{{Name: "a", Config: cfg}, {Name: "a", Config: cfg}}, "http://x"},
-		"empty name":     {[]direct.Target{{Name: "", Config: cfg}}, "http://x"},
-		"nil config":     {[]direct.Target{{Name: "a"}}, "http://x"},
-		"empty url":      {nil, ""},
+		"duplicate ref": {[]direct.Target{{Ref: "a", Config: cfg}, {Ref: "a", Config: cfg}}, "http://x"},
+		"empty ref":     {[]direct.Target{{Ref: "", Config: cfg}}, "http://x"},
+		"ref with '/'":  {[]direct.Target{{Ref: "a/b", Config: cfg}}, "http://x"},
+		"nil config":    {[]direct.Target{{Ref: "a"}}, "http://x"},
+		"empty url":     {nil, ""},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

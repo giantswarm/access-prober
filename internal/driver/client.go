@@ -3,10 +3,12 @@
 package driver
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"time"
 
 	"google.golang.org/grpc"
@@ -14,29 +16,11 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"k8s.io/client-go/rest"
 
-	driverv1 "github.com/giantswarm/access-prober/gen/driver/v1"
+	driverv1 "github.com/giantswarm/access-prober/gen/accessprober/driver/v1"
 	"github.com/giantswarm/access-prober/internal/check"
 )
 
 var _ check.Backend = (*Client)(nil)
-
-// Info describes a driver and the backend behind it.
-type Info struct {
-	BackendKind   string
-	DriverVersion string
-	Versions      map[string]string // component -> version
-	Capabilities  map[check.Capability]bool
-}
-
-// Supports reports whether every given capability is offered.
-func (i Info) Supports(caps ...check.Capability) bool {
-	for _, c := range caps {
-		if !i.Capabilities[c] {
-			return false
-		}
-	}
-	return true
-}
 
 var capabilityNames = map[driverv1.Capability]check.Capability{
 	driverv1.Capability_CAPABILITY_KUBE:         check.CapabilityKube,
@@ -46,11 +30,17 @@ var capabilityNames = map[driverv1.Capability]check.Capability{
 	driverv1.Capability_CAPABILITY_REGISTRATION: check.CapabilityRegistration,
 }
 
+var backendStates = map[driverv1.BackendState]check.BackendState{
+	driverv1.BackendState_BACKEND_STATE_HEALTHY:     check.BackendHealthy,
+	driverv1.BackendState_BACKEND_STATE_UNREACHABLE: check.BackendUnreachable,
+	driverv1.BackendState_BACKEND_STATE_REJECTED:    check.BackendRejected,
+}
+
 // Client talks to one driver over gRPC.
 type Client struct {
 	name   string
 	conn   *grpc.ClientConn
-	driver driverv1.DriverClient
+	driver driverv1.DriverServiceClient
 }
 
 // reconnectBackoff caps gRPC's reconnect backoff (120s by default) so the
@@ -84,44 +74,60 @@ func dialWith(name string, opts ...grpc.DialOption) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dial driver %q: %w", name, err)
 	}
-	return &Client{name: name, conn: conn, driver: driverv1.NewDriverClient(conn)}, nil
+	return &Client{name: name, conn: conn, driver: driverv1.NewDriverServiceClient(conn)}, nil
 }
 
 // Name returns the configured backend name.
 func (c *Client) Name() string { return c.name }
 
 // Info asks the driver what it is and what it supports. Capability values
-// this client does not know are ignored.
-func (c *Client) Info(ctx context.Context) (Info, error) {
+// this client does not know are ignored. Versions come back sorted by
+// component, then version, without exact duplicates. A backend status that is
+// missing, unspecified or not known to this client maps to
+// check.BackendUnknown.
+func (c *Client) Info(ctx context.Context) (check.BackendInfo, error) {
 	resp, err := c.driver.Info(ctx, &driverv1.InfoRequest{})
 	if err != nil {
-		return Info{}, fmt.Errorf("driver %q info: %w", c.name, err)
+		return check.BackendInfo{}, fmt.Errorf("driver %q info: %w", c.name, err)
 	}
-	info := Info{
+	info := check.BackendInfo{
 		BackendKind:   resp.GetBackendKind(),
 		DriverVersion: resp.GetDriverVersion(),
-		Versions:      map[string]string{},
 		Capabilities:  map[check.Capability]bool{},
+		State:         check.BackendUnknown,
+		StateMessage:  resp.GetBackendStatus().GetMessage(),
 	}
 	for _, v := range resp.GetVersions() {
-		info.Versions[v.GetComponent()] = v.GetVersion()
+		info.Versions = append(info.Versions, check.ComponentVersion{Component: v.GetComponent(), Version: v.GetVersion()})
 	}
+	slices.SortFunc(info.Versions, func(a, b check.ComponentVersion) int {
+		return cmp.Or(cmp.Compare(a.Component, b.Component), cmp.Compare(a.Version, b.Version))
+	})
+	info.Versions = slices.Compact(info.Versions)
 	for _, cp := range resp.GetCapabilities() {
 		if known, ok := capabilityNames[cp]; ok {
 			info.Capabilities[known] = true
 		}
 	}
+	if st, ok := backendStates[resp.GetBackendStatus().GetState()]; ok {
+		info.State = st
+	}
 	return info, nil
 }
 
-// KubeEndpoint asks the driver for a client config reaching the target's API.
-func (c *Client) KubeEndpoint(ctx context.Context, target string) (*rest.Config, error) {
-	resp, err := c.driver.KubeEndpoint(ctx, &driverv1.KubeEndpointRequest{Target: target})
+// KubeEndpoint asks the driver for a client config reaching the API of the
+// target with the given ref. An empty ref is an error and never reaches the
+// driver.
+func (c *Client) KubeEndpoint(ctx context.Context, ref string) (*rest.Config, error) {
+	if ref == "" {
+		return nil, fmt.Errorf("driver %q kube endpoint: empty target ref", c.name)
+	}
+	resp, err := c.driver.KubeEndpoint(ctx, &driverv1.KubeEndpointRequest{TargetRef: ref})
 	if err != nil {
-		return nil, fmt.Errorf("driver %q kube endpoint for %q: %w", c.name, target, err)
+		return nil, fmt.Errorf("driver %q kube endpoint for %q: %w", c.name, ref, err)
 	}
 	if err := validateEndpointURL(resp.GetUrl()); err != nil {
-		return nil, fmt.Errorf("driver %q kube endpoint for %q: %w", c.name, target, err)
+		return nil, fmt.Errorf("driver %q kube endpoint for %q: %w", c.name, ref, err)
 	}
 	cfg := &rest.Config{Host: resp.GetUrl(), BearerToken: resp.GetBearerToken()}
 	if ca := resp.GetCaPem(); len(ca) > 0 {

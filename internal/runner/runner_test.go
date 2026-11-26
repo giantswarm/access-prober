@@ -15,16 +15,30 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/giantswarm/access-prober/internal/check"
-	"github.com/giantswarm/access-prober/internal/driver"
 	"github.com/giantswarm/access-prober/internal/probe"
 )
 
 type fakeBackend struct {
-	name  string
-	info  driver.Info
-	mu    sync.Mutex
+	name   string
+	info   check.BackendInfo
+	mu     sync.Mutex
+	err    error
+	calls  atomic.Int32
+	script map[int32]infoStep // by 1-based call number; other calls return info and err
+}
+
+// infoStep scripts one Info call: it waits delay (or until ctx is done) and
+// then returns err if set, otherwise the backend's info.
+type infoStep struct {
+	delay time.Duration
 	err   error
-	calls atomic.Int32
+}
+
+// setInfo changes the info Info returns from now on.
+func (b *fakeBackend) setInfo(info check.BackendInfo) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.info = info
 }
 
 // setErr changes what Info returns from now on.
@@ -40,11 +54,28 @@ func (b *fakeBackend) KubeEndpoint(context.Context, string) (*rest.Config, error
 	return nil, errors.New("not used")
 }
 
-func (b *fakeBackend) Info(context.Context) (driver.Info, error) {
-	b.calls.Add(1)
+func (b *fakeBackend) Info(ctx context.Context) (check.BackendInfo, error) {
+	n := b.calls.Add(1)
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.info, b.err
+	step, scripted := b.script[n]
+	info, err := b.info, b.err
+	b.mu.Unlock()
+	if !scripted {
+		return info, err
+	}
+	if step.delay > 0 {
+		timer := time.NewTimer(step.delay)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			return check.BackendInfo{}, ctx.Err()
+		}
+	}
+	if step.err != nil {
+		return check.BackendInfo{}, step.err
+	}
+	return info, nil
 }
 
 type fakeCheck struct {
@@ -65,7 +96,7 @@ type recSink struct {
 	mu      sync.Mutex
 	res     map[string][]check.Result
 	up      map[string][]bool
-	infos   map[string][]driver.Info
+	infos   map[string][]check.BackendInfo
 	lastDur map[string]time.Duration
 }
 
@@ -73,12 +104,12 @@ func newSink() *recSink {
 	return &recSink{
 		res:     map[string][]check.Result{},
 		up:      map[string][]bool{},
-		infos:   map[string][]driver.Info{},
+		infos:   map[string][]check.BackendInfo{},
 		lastDur: map[string]time.Duration{},
 	}
 }
 
-func (s *recSink) RecordBackend(name string, info driver.Info, up bool) {
+func (s *recSink) RecordBackend(name string, info check.BackendInfo, up bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.up[name] = append(s.up[name], up)
@@ -105,9 +136,10 @@ func (s *recSink) backendUp(name string) []bool {
 }
 
 func kubeInfo() *fakeBackend {
-	return &fakeBackend{name: "b", info: driver.Info{
+	return &fakeBackend{name: "b", info: check.BackendInfo{
 		BackendKind:  "fake",
 		Capabilities: map[check.Capability]bool{check.CapabilityKube: true},
+		State:        check.BackendHealthy,
 	}}
 }
 
@@ -371,9 +403,9 @@ func TestSlowBackendDoesNotDelayOthers(t *testing.T) {
 
 type slowInfoBackend struct{ fakeBackend }
 
-func (b *slowInfoBackend) Info(ctx context.Context) (driver.Info, error) {
+func (b *slowInfoBackend) Info(ctx context.Context) (check.BackendInfo, error) {
 	<-ctx.Done()
-	return driver.Info{}, ctx.Err()
+	return check.BackendInfo{}, ctx.Err()
 }
 
 func TestUnknownBackendIsAnErrorBeforeAnyRound(t *testing.T) {
@@ -466,6 +498,113 @@ func TestHangingCheckWithDriverGoneGivesSkippedAtTimeout(t *testing.T) {
 	})
 }
 
+func TestLateResultFromOlderRunIsDropped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Backend Info: call 1 (round 0 start) returns at once; call 2 (the re-check after
+		// the first run fails) takes 15s and then succeeds; later calls return at once.
+		// Check: first invocation sleeps 19s and returns Fail("endpoint: boom");
+		// later invocations return Pass("ok") at once.
+		//
+		// Timeline: run 0 fails at 19s, its re-check ends at 34s. Round 1 starts at 30s
+		// and records pass. At 34s run 0 would record fail.
+		//
+		// After 40s: the sink holds exactly one result for the probe, and it is pass.
+		b := kubeInfo()
+		b.script = map[int32]infoStep{2: {delay: 15 * time.Second}}
+		var runs atomic.Int32
+		c := fakeCheck{name: "c", kind: "kube", run: func(context.Context, check.Input) check.Result {
+			if runs.Add(1) == 1 {
+				time.Sleep(19 * time.Second)
+				return check.Fail("endpoint: boom")
+			}
+			return check.Pass("ok")
+		}}
+		sink, r := newRunner(b, c)
+		var buf syncBuffer
+		r.Log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- r.Run(ctx) }()
+		time.Sleep(40 * time.Second)
+		got := sink.results("b/t/c")
+		if len(got) != 1 || got[0].Status != check.StatusPass {
+			t.Fatalf("got %+v", got)
+		}
+		cancel()
+		synctest.Wait()
+		if err := <-done; err != nil {
+			t.Fatalf("Run returned %v", err)
+		}
+		assertOneStaleDrop(t, buf.String(), "fail", `message="endpoint: boom"`)
+	})
+}
+
+func TestLateResultIsDroppedAfterRoundStartSkipped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Backend Info: call 1 (round 0 start) returns at once; call 2 (the re-check after
+		// the first run fails) takes 15s and then succeeds; call 3 (round 1 start) fails
+		// at once; later calls return at once.
+		// Check: first invocation sleeps 19s and returns Fail("endpoint: boom").
+		//
+		// Timeline: run 0 fails at 19s, its re-check ends at 34s. Round 1 starts at 30s,
+		// finds the driver unreachable and records skipped. At 34s run 0 would record fail.
+		//
+		// After 40s: the sink holds exactly one result for the probe, and it is skipped.
+		b := kubeInfo()
+		b.script = map[int32]infoStep{
+			2: {delay: 15 * time.Second},
+			3: {err: errors.New("connection refused")},
+		}
+		c := fakeCheck{name: "c", kind: "kube", run: func(context.Context, check.Input) check.Result {
+			time.Sleep(19 * time.Second)
+			return check.Fail("endpoint: boom")
+		}}
+		sink, r := newRunner(b, c)
+		var buf syncBuffer
+		r.Log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- r.Run(ctx) }()
+		time.Sleep(40 * time.Second)
+		got := sink.results("b/t/c")
+		if len(got) != 1 || got[0].Status != check.StatusSkipped || !strings.Contains(got[0].Message, "connection refused") {
+			t.Fatalf("got %+v", got)
+		}
+		cancel()
+		synctest.Wait()
+		if err := <-done; err != nil {
+			t.Fatalf("Run returned %v", err)
+		}
+		assertOneStaleDrop(t, buf.String(), "fail", `message="endpoint: boom"`)
+	})
+}
+
+// assertOneStaleDrop checks that log holds exactly one "stale result dropped"
+// line, at Debug, for probe b/t/c with the given status and message, and that
+// no "probe result changed" line carries that status.
+func assertOneStaleDrop(t *testing.T, log, status, message string) {
+	t.Helper()
+	var drops []string
+	for line := range strings.SplitSeq(strings.TrimSpace(log), "\n") {
+		if strings.Contains(line, "stale result dropped") {
+			drops = append(drops, line)
+		}
+		if strings.Contains(line, "probe result changed") && strings.Contains(line, "status="+status) {
+			t.Errorf("dropped result was logged as a change: %s", line)
+		}
+	}
+	if len(drops) != 1 {
+		t.Fatalf("want 1 stale result line, got %d:\n%s", len(drops), log)
+	}
+	for _, want := range []string{"level=DEBUG", "probe=b/t/c", "status=" + status, message} {
+		if !strings.Contains(drops[0], want) {
+			t.Errorf("stale line lacks %q: %s", want, drops[0])
+		}
+	}
+}
+
 // syncBuffer is a bytes.Buffer safe for the runner's concurrent log calls.
 type syncBuffer struct {
 	mu  sync.Mutex
@@ -505,7 +644,12 @@ func TestResultIsLoggedOnlyWhenItChanges(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Fatalf("Run returned %v", err)
 		}
-		lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+		var lines []string
+		for line := range strings.SplitSeq(strings.TrimSpace(buf.String()), "\n") {
+			if strings.Contains(line, "probe result changed") {
+				lines = append(lines, line)
+			}
+		}
 		if len(lines) != 2 {
 			t.Fatalf("want 2 lines, got %d:\n%s", len(lines), buf.String())
 		}
@@ -518,6 +662,160 @@ func TestResultIsLoggedOnlyWhenItChanges(t *testing.T) {
 			if !strings.Contains(lines[1], want) {
 				t.Errorf("second line lacks %q: %s", want, lines[1])
 			}
+		}
+	})
+}
+
+// stateLines returns the log lines about a backend's state.
+func stateLines(log string) []string {
+	var out []string
+	for line := range strings.SplitSeq(strings.TrimSpace(log), "\n") {
+		if strings.Contains(line, "backend state") {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+func TestRejectedBackendStillRunsChecksAndWarnsOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := kubeInfo()
+		b.info.State = check.BackendRejected
+		b.info.StateMessage = "x509: certificate expired"
+		sink, r := newRunner(b, passCheck("c"))
+		var buf syncBuffer
+		r.Log = slog.New(slog.NewTextHandler(&buf, nil))
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- r.Run(ctx) }()
+		time.Sleep(65 * time.Second) // rounds at 0s, 30s, 60s
+		cancel()
+		synctest.Wait()
+		if err := <-done; err != nil {
+			t.Fatalf("Run returned %v", err)
+		}
+		got := sink.results("b/t/c")
+		if len(got) != 3 {
+			t.Fatalf("got %+v", got)
+		}
+		for _, res := range got {
+			if res.Status != check.StatusPass {
+				t.Fatalf("got %+v", got)
+			}
+		}
+		lines := stateLines(buf.String())
+		if len(lines) != 1 {
+			t.Fatalf("want 1 backend state line, got %d:\n%s", len(lines), buf.String())
+		}
+		for _, want := range []string{"level=WARN", "backend=b", "state=rejected", `message="x509: certificate expired"`} {
+			if !strings.Contains(lines[0], want) {
+				t.Errorf("state line lacks %q: %s", want, lines[0])
+			}
+		}
+	})
+}
+
+func TestBackendStateIsLoggedOnlyWhenItChanges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := kubeInfo()
+		_, r := newRunner(b, passCheck("c"))
+		var buf syncBuffer
+		r.Log = slog.New(slog.NewTextHandler(&buf, nil))
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- r.Run(ctx) }()
+		time.Sleep(35 * time.Second) // rounds at 0s and 30s: healthy, healthy
+		down := b.info
+		down.State = check.BackendUnreachable
+		down.StateMessage = "dial tcp: connection refused"
+		b.setInfo(down)
+		time.Sleep(60 * time.Second) // rounds at 60s and 90s: unreachable, unreachable
+		healthy := down
+		healthy.State = check.BackendHealthy
+		healthy.StateMessage = ""
+		b.setInfo(healthy)
+		time.Sleep(30 * time.Second) // round at 120s: healthy
+		cancel()
+		synctest.Wait()
+		if err := <-done; err != nil {
+			t.Fatalf("Run returned %v", err)
+		}
+		lines := stateLines(buf.String())
+		if len(lines) != 3 {
+			t.Fatalf("want 3 backend state lines, got %d:\n%s", len(lines), buf.String())
+		}
+		for i, want := range [][]string{
+			{"level=INFO", "backend=b", "state=healthy"},
+			{"level=WARN", "backend=b", "state=unreachable", `message="dial tcp: connection refused"`},
+			{"level=INFO", "backend=b", "state=healthy"},
+		} {
+			for _, w := range want {
+				if !strings.Contains(lines[i], w) {
+					t.Errorf("line %d lacks %q: %s", i, w, lines[i])
+				}
+			}
+		}
+	})
+}
+
+func TestBackendStateIsLoggedAgainAfterDriverOutage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := kubeInfo()
+		b.info.State = check.BackendRejected
+		b.info.StateMessage = "access denied"
+		_, r := newRunner(b, passCheck("c"))
+		var buf syncBuffer
+		r.Log = slog.New(slog.NewTextHandler(&buf, nil))
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- r.Run(ctx) }()
+		time.Sleep(5 * time.Second) // round at 0s: rejected
+		b.setErr(errors.New("connection refused"))
+		time.Sleep(30 * time.Second) // round at 30s: driver down
+		b.setErr(nil)
+		time.Sleep(30 * time.Second) // round at 60s: rejected again
+		cancel()
+		synctest.Wait()
+		if err := <-done; err != nil {
+			t.Fatalf("Run returned %v", err)
+		}
+		lines := stateLines(buf.String())
+		if len(lines) != 2 {
+			t.Fatalf("want 2 backend state lines, got %d:\n%s", len(lines), buf.String())
+		}
+		for i, line := range lines {
+			if !strings.Contains(line, "state=rejected") {
+				t.Errorf("line %d lacks state=rejected: %s", i, line)
+			}
+		}
+	})
+}
+
+func TestEmptyBackendStateIsUnknown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := kubeInfo()
+		b.info.State = ""
+		sink, r := newRunner(b, passCheck("c"))
+		var buf syncBuffer
+		r.Log = slog.New(slog.NewTextHandler(&buf, nil))
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- r.Run(ctx) }()
+		time.Sleep(5 * time.Second) // round at 0s
+		cancel()
+		synctest.Wait()
+		if err := <-done; err != nil {
+			t.Fatalf("Run returned %v", err)
+		}
+		sink.mu.Lock()
+		infos := append([]check.BackendInfo(nil), sink.infos["b"]...)
+		sink.mu.Unlock()
+		if len(infos) != 1 || infos[0].State != check.BackendUnknown {
+			t.Fatalf("sink got %+v, want one info with state unknown", infos)
+		}
+		lines := stateLines(buf.String())
+		if len(lines) != 1 || !strings.Contains(lines[0], "state=unknown") {
+			t.Fatalf("want 1 backend state line with state=unknown, got:\n%s", buf.String())
 		}
 	})
 }

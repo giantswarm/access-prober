@@ -41,6 +41,7 @@ type Driver struct{ Address string }
 // Target is one thing a backend checks.
 type Target struct {
 	Name          string
+	Ref           string // the target as the backend's driver knows it; defaults to Name
 	Kind          string
 	Source        string
 	ClientKind    string
@@ -67,6 +68,7 @@ type fileDriver struct {
 
 type fileTarget struct {
 	Name          string            `json:"name"`
+	Ref           string            `json:"ref"`
 	Kind          string            `json:"kind"`
 	Source        string            `json:"source"`
 	ClientKind    string            `json:"clientKind"`
@@ -148,6 +150,9 @@ func Parse(data []byte) (Config, error) {
 		seenTargets := map[string]bool{}
 		for _, ft := range fb.Targets {
 			t := Target(ft)
+			if t.Ref == "" {
+				t.Ref = t.Name
+			}
 			if t.Source == "" {
 				t.Source = sourceExisting
 			}

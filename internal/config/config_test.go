@@ -103,6 +103,41 @@ backends:
 	}
 }
 
+func TestParseDefaultsRefToName(t *testing.T) {
+	cfg, err := config.Parse([]byte(`
+backends:
+  - name: local
+    driver: {address: "127.0.0.1:9090"}
+    targets:
+      - {name: demo, kind: kube}
+      - {name: empty, kind: kube, ref: ""}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tg := range cfg.Backends[0].Targets {
+		if tg.Ref != tg.Name {
+			t.Errorf("target %q: ref = %q, want the name", tg.Name, tg.Ref)
+		}
+	}
+}
+
+func TestParseKeepsFreeFormRef(t *testing.T) {
+	cfg, err := config.Parse([]byte(`
+backends:
+  - name: local
+    driver: {address: "127.0.0.1:9090"}
+    targets:
+      - {name: node-1, kind: node, ref: node-1.example.com}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Backends[0].Targets[0].Ref; got != "node-1.example.com" {
+		t.Fatalf("ref = %q", got)
+	}
+}
+
 func TestLoadReadsFile(t *testing.T) {
 	if _, err := config.Load("testdata/does-not-exist.yaml"); err == nil {
 		t.Fatal("no error for missing file")

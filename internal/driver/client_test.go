@@ -3,6 +3,7 @@ package driver
 import (
 	"context"
 	"net"
+	"slices"
 	"testing"
 	"time"
 
@@ -10,21 +11,25 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
 
-	driverv1 "github.com/giantswarm/access-prober/gen/driver/v1"
+	driverv1 "github.com/giantswarm/access-prober/gen/accessprober/driver/v1"
 	"github.com/giantswarm/access-prober/internal/check"
 )
 
 type fakeDriver struct {
-	driverv1.UnimplementedDriverServer
+	driverv1.UnimplementedDriverServiceServer
 	info     *driverv1.InfoResponse
 	endpoint *driverv1.KubeEndpointResponse
+	lastRef  string
+	calls    int
 }
 
 func (f *fakeDriver) Info(context.Context, *driverv1.InfoRequest) (*driverv1.InfoResponse, error) {
 	return f.info, nil
 }
 
-func (f *fakeDriver) KubeEndpoint(context.Context, *driverv1.KubeEndpointRequest) (*driverv1.KubeEndpointResponse, error) {
+func (f *fakeDriver) KubeEndpoint(_ context.Context, req *driverv1.KubeEndpointRequest) (*driverv1.KubeEndpointResponse, error) {
+	f.calls++
+	f.lastRef = req.GetTargetRef()
 	return f.endpoint, nil
 }
 
@@ -32,7 +37,7 @@ func startFake(t *testing.T, fake *fakeDriver) *Client {
 	t.Helper()
 	lis := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
-	driverv1.RegisterDriverServer(srv, fake)
+	driverv1.RegisterDriverServiceServer(srv, fake)
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
 
@@ -61,7 +66,7 @@ func TestInfoMapsVersionsAndCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.BackendKind != "direct" || info.Versions["auth"] != "18.11.13" {
+	if info.BackendKind != "direct" || !slices.Equal(info.Versions, []check.ComponentVersion{{Component: "auth", Version: "18.11.13"}}) {
 		t.Fatalf("got %+v", info)
 	}
 	if !info.Supports(check.CapabilityKube) {
@@ -72,6 +77,87 @@ func TestInfoMapsVersionsAndCapabilities(t *testing.T) {
 	}
 	if len(info.Capabilities) != 1 {
 		t.Fatalf("unknown capability not ignored: %+v", info.Capabilities)
+	}
+}
+
+func TestInfoKeepsSeveralVersionsOfOneComponent(t *testing.T) {
+	c := startFake(t, &fakeDriver{info: &driverv1.InfoResponse{
+		Versions: []*driverv1.ComponentVersion{
+			{Component: "proxy", Version: "18.12.0"},
+			{Component: "auth", Version: "18.12.0"},
+			{Component: "proxy", Version: "18.11.13"},
+			{Component: "proxy", Version: "18.12.0"}, // exact duplicate
+		},
+	}})
+	info, err := c.Info(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []check.ComponentVersion{
+		{Component: "auth", Version: "18.12.0"},
+		{Component: "proxy", Version: "18.11.13"},
+		{Component: "proxy", Version: "18.12.0"},
+	}
+	if !slices.Equal(info.Versions, want) {
+		t.Fatalf("got %v", info.Versions)
+	}
+}
+
+func TestInfoMapsBackendState(t *testing.T) {
+	for _, tc := range []struct {
+		in   *driverv1.BackendStatus
+		want check.BackendState
+	}{
+		{nil, check.BackendUnknown},
+		{&driverv1.BackendStatus{}, check.BackendUnknown},
+		{&driverv1.BackendStatus{State: driverv1.BackendState_BACKEND_STATE_HEALTHY}, check.BackendHealthy},
+		{&driverv1.BackendStatus{State: driverv1.BackendState_BACKEND_STATE_UNREACHABLE}, check.BackendUnreachable},
+		{&driverv1.BackendStatus{State: driverv1.BackendState_BACKEND_STATE_REJECTED, Message: "x509"}, check.BackendRejected},
+		{&driverv1.BackendStatus{State: driverv1.BackendState(99)}, check.BackendUnknown},
+	} {
+		c := startFake(t, &fakeDriver{info: &driverv1.InfoResponse{BackendStatus: tc.in}})
+		info, err := c.Info(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.State != tc.want {
+			t.Errorf("%v: got %q, want %q", tc.in, info.State, tc.want)
+		}
+	}
+}
+
+func TestInfoCarriesStateMessage(t *testing.T) {
+	c := startFake(t, &fakeDriver{info: &driverv1.InfoResponse{BackendStatus: &driverv1.BackendStatus{
+		State: driverv1.BackendState_BACKEND_STATE_REJECTED, Message: "x509: certificate expired",
+	}}})
+	info, err := c.Info(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.StateMessage != "x509: certificate expired" {
+		t.Fatalf("got %q", info.StateMessage)
+	}
+}
+
+func TestKubeEndpointSendsTheRef(t *testing.T) {
+	f := &fakeDriver{endpoint: &driverv1.KubeEndpointResponse{Url: "http://127.0.0.1:1/x"}}
+	c := startFake(t, f)
+	if _, err := c.KubeEndpoint(context.Background(), "node-1.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if f.lastRef != "node-1.example.com" {
+		t.Fatalf("driver saw ref %q", f.lastRef)
+	}
+}
+
+func TestKubeEndpointRejectsEmptyRefWithoutCallingTheDriver(t *testing.T) {
+	f := &fakeDriver{endpoint: &driverv1.KubeEndpointResponse{Url: "http://127.0.0.1:1/x"}}
+	c := startFake(t, f)
+	if _, err := c.KubeEndpoint(context.Background(), ""); err == nil {
+		t.Fatal("want an error for an empty ref")
+	}
+	if f.calls != 0 {
+		t.Fatalf("driver saw %d calls, want 0", f.calls)
 	}
 }
 

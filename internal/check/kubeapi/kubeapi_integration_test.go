@@ -73,7 +73,7 @@ func input(cfg *rest.Config, params map[string]string) check.Input {
 	return check.Input{
 		ProbeID: "b/k/kube-api",
 		Backend: directBackend{cfg},
-		Target:  check.Target{Name: "k", Kind: "kube", Params: params},
+		Target:  check.Target{Name: "k", Ref: "k", Kind: "kube", Params: params},
 	}
 }
 
@@ -83,6 +83,9 @@ func TestKubeAPIPasses(t *testing.T) {
 	res := kubeapi.New().Run(context.Background(), input(cfg, map[string]string{"namespace": "probe-ns"}))
 	if res.Status != check.StatusPass {
 		t.Fatalf("got %+v", res)
+	}
+	if user, ok := strings.CutPrefix(res.Message, "ok as "); !ok || user == "" {
+		t.Fatalf("message %q does not name the user", res.Message)
 	}
 	if _, ok := res.Observations["roundtrip_seconds"]; !ok {
 		t.Fatal("no roundtrip_seconds")
@@ -126,7 +129,7 @@ func TestKubeAPIFailsOnUnexpectedIdentity(t *testing.T) {
 
 func TestKubeAPIFailsWhenEndpointErrors(t *testing.T) {
 	res := kubeapi.New().Run(context.Background(), check.Input{
-		ProbeID: "b/k/kube-api", Backend: errBackend{errors.New("boom")}, Target: check.Target{Name: "k"},
+		ProbeID: "b/k/kube-api", Backend: errBackend{errors.New("boom")}, Target: check.Target{Name: "k", Ref: "k"},
 	})
 	if res.Status != check.StatusFail || res.Message != "endpoint: boom" {
 		t.Fatalf("got %+v", res)

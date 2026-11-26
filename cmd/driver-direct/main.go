@@ -45,7 +45,7 @@ func run(log *slog.Logger) error {
 	grpcAddr := flag.String("grpc-address", "127.0.0.1:9090", "address of the gRPC listener")
 	httpAddr := flag.String("http-address", "127.0.0.1:9091", "address of the HTTP proxy listener")
 	var specs targetFlags
-	flag.Var(&specs, "target", "target as name=kubeconfig-path, or name=in-cluster (repeatable)")
+	flag.Var(&specs, "target", "target as ref=kubeconfig-path, or ref=in-cluster (repeatable); ref is what the prober config's target ref names")
 	flag.Parse()
 
 	if len(specs) == 0 {
@@ -103,9 +103,9 @@ func run(log *slog.Logger) error {
 func loadTargets(specs []string) ([]direct.Target, error) {
 	targets := make([]direct.Target, 0, len(specs))
 	for _, s := range specs {
-		name, path, ok := strings.Cut(s, "=")
-		if !ok || name == "" || path == "" {
-			return nil, fmt.Errorf("invalid --target %q: want name=path", s)
+		ref, path, ok := strings.Cut(s, "=")
+		if !ok || ref == "" || path == "" {
+			return nil, fmt.Errorf("invalid --target %q: want ref=path", s)
 		}
 		var cfg *rest.Config
 		var err error
@@ -115,9 +115,9 @@ func loadTargets(specs []string) ([]direct.Target, error) {
 			cfg, err = clientcmd.BuildConfigFromFlags("", path)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("target %q: %w", name, err)
+			return nil, fmt.Errorf("target %q: %w", ref, err)
 		}
-		targets = append(targets, direct.Target{Name: name, Config: cfg})
+		targets = append(targets, direct.Target{Ref: ref, Config: cfg})
 	}
 	return targets, nil
 }

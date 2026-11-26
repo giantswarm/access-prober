@@ -31,7 +31,7 @@ func idsOf(ps []probe.Probe) []string {
 func TestExpandMatchesChecksToTargetsByKind(t *testing.T) {
 	cfg := config.Config{Backends: []config.Backend{
 		{Name: "b1", Targets: []config.Target{
-			{Name: "k", Kind: "kube", Source: "existing", ClientKind: "kube-agent", ClientVersion: "18.11.13",
+			{Name: "k", Ref: "k.example.com", Kind: "kube", Source: "existing", ClientKind: "kube-agent", ClientVersion: "18.11.13",
 				Params: map[string]string{"namespace": "x"}},
 			{Name: "n", Kind: "node", Source: "existing"},
 		}},
@@ -46,7 +46,7 @@ func TestExpandMatchesChecksToTargetsByKind(t *testing.T) {
 		t.Fatalf("got %v", ids)
 	}
 	tgt := got[0].Target
-	if tgt.Name != "k" || tgt.Kind != "kube" || tgt.Source != "existing" ||
+	if tgt.Name != "k" || tgt.Ref != "k.example.com" || tgt.Kind != "kube" || tgt.Source != "existing" ||
 		tgt.ClientKind != "kube-agent" || tgt.ClientVersion != "18.11.13" || tgt.Params["namespace"] != "x" {
 		t.Fatalf("target not carried over: %+v", tgt)
 	}
@@ -73,5 +73,18 @@ func TestExpandUnmatchedKindYieldsNoProbes(t *testing.T) {
 	}}
 	if got := probe.Expand(cfg, []check.Check{fake{name: "c", kind: "kube"}}); len(got) != 0 {
 		t.Fatalf("got %v", idsOf(got))
+	}
+}
+
+func TestExpandDefaultsRefToName(t *testing.T) {
+	cfg := config.Config{Backends: []config.Backend{
+		{Name: "b", Targets: []config.Target{{Name: "k", Kind: "kube"}}},
+	}}
+	got := probe.Expand(cfg, []check.Check{fake{name: "c", kind: "kube"}})
+	if len(got) != 1 {
+		t.Fatalf("got %v", idsOf(got))
+	}
+	if got[0].Target.Ref != "k" {
+		t.Fatalf("ref = %q, want the name %q", got[0].Target.Ref, "k")
 	}
 }
