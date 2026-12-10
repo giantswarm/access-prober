@@ -1,11 +1,21 @@
+# The repository owns this file: devctl creates it when it is missing and
+# afterwards only adds the linters it requires (gosec, goconst) to
+# linters.enable when they are neither enabled nor disabled.
 version: "2"
+
 run:
   build-tags:
     - integration
+
 linters:
   enable:
+    - gosec
+    - goconst
     - depguard
   settings:
+    goconst:
+      # Test fixtures repeat literals intentionally; keep production checks.
+      ignore-tests: true
     depguard:
       rules:
         core:
@@ -19,3 +29,7 @@ linters:
               desc: the core must not import backend code
             - pkg: k8s.io/client-go/tools/clientcmd
               desc: the core must not load kubeconfigs; targets are reached through a driver
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
