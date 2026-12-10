@@ -1,0 +1,128 @@
+syntax = "proto3";
+
+package accessprober.driver.v1;
+
+option go_package = "github.com/giantswarm/access-prober/gen/accessprober/driver/v1;driverv1";
+
+service DriverService {
+  // Info describes the driver and the backend behind it.
+  //
+  // The core calls Info at the start of every round and again after every
+  // failing run, with the probe timeout as the deadline.
+  //
+  // Info must answer promptly from state the driver already holds. It must
+  // not wait on the backend: a live check against the backend runs in the
+  // background, or under its own much shorter timeout.
+  //
+  // The driver process must stay up and keep answering Info when its own
+  // client to the backend fails. It reports that failure in backend_status
+  // and returns the versions it last observed. Info may return an error only
+  // when the driver itself cannot answer: while starting, while stopping, or
+  // on an internal fault.
+  //
+  // The core treats an Info error, or no answer, as a local disruption of the
+  // driver and reports every probe of that backend as skipped. An Info error
+  // must therefore never be used to signal a backend problem, because that
+  // would hide the failure the prober exists to show.
+  rpc Info(InfoRequest) returns (InfoResponse);
+  // KubeEndpoint returns an HTTP(S) endpoint through which plain client-go
+  // reaches the Kubernetes API of one target by way of the backend.
+  //
+  // An unknown target_ref is NOT_FOUND.
+  //
+  // The core treats any error as a failure of the check, and then calls Info
+  // to tell a driver outage apart from a backend or target failure. When the
+  // backend is down, return an error or an endpoint that fails, and do so
+  // promptly. Do not block until the deadline.
+  //
+  // Requests through the endpoint act as the identity the driver holds with
+  // the backend. The caller cannot choose another identity, and the driver
+  // must not forward identity headers it receives.
+  //
+  // The core asks for an endpoint anew on every run and never caches one, so
+  // the driver may return a different endpoint or token each time. A returned
+  // endpoint must stay usable for at least 5 minutes, or until the driver
+  // process exits.
+  rpc KubeEndpoint(KubeEndpointRequest) returns (KubeEndpointResponse);
+}
+
+enum Capability {
+  CAPABILITY_UNSPECIFIED = 0;
+  CAPABILITY_KUBE = 1;
+  CAPABILITY_NODE = 2;
+  CAPABILITY_CREDENTIALS = 3;
+  CAPABILITY_INVENTORY = 4;
+  CAPABILITY_REGISTRATION = 5;
+}
+
+enum BackendState {
+  // Not set. The core shows this, an unset backend_status and any value it
+  // does not know as "unknown". Use it until the driver knows the state of
+  // its session.
+  BACKEND_STATE_UNSPECIFIED = 0;
+  // The driver's own session with the backend works.
+  BACKEND_STATE_HEALTHY = 1;
+  // The driver gets no answer from the backend at all: no connection, a
+  // timeout, or a DNS or transport failure.
+  BACKEND_STATE_UNREACHABLE = 2;
+  // The backend answered and refused the driver's session: authentication,
+  // authorization or version incompatibility. If in doubt between the two,
+  // an answer from the backend means REJECTED.
+  BACKEND_STATE_REJECTED = 3;
+}
+
+message BackendStatus {
+  BackendState state = 1;
+  // A short human-readable reason. Empty when healthy. The core logs it when
+  // the state changes and never uses it as a metric label. It must not
+  // contain secrets.
+  string message = 2;
+}
+
+message InfoRequest {}
+
+message ComponentVersion {
+  string component = 1;
+  string version = 2;
+}
+
+message InfoResponse {
+  // A stable name for the kind of backend, for example "teleport". It becomes
+  // a metric label value.
+  string backend_kind = 1;
+  string driver_version = 2;
+  // Server components of the backend as currently observed, as (component,
+  // version) pairs. The same component may appear with several versions, as
+  // it does during a rolling upgrade. When the backend cannot be reached,
+  // return the pairs last observed; return none only if none was ever
+  // observed. component and version become metric label values, so keep them
+  // short and stable.
+  repeated ComponentVersion versions = 3;
+  // What this driver can do. Capabilities describe the driver and its
+  // configuration. They must not vary with backend_status: a driver that
+  // drops a capability because its session is rejected turns failures into
+  // "unsupported" and hides them.
+  repeated Capability capabilities = 4;
+  // The driver's own session with the backend, not the state of any target.
+  // Unset means unknown.
+  BackendStatus backend_status = 5;
+}
+
+message KubeEndpointRequest {
+  // The target as the driver knows it. Opaque to the core, never empty, and
+  // scoped to the kind of target this RPC serves: here, a Kubernetes API.
+  string target_ref = 1;
+}
+
+message KubeEndpointResponse {
+  // Plain client-go can use this as rest.Config.Host.
+  string url = 1;
+  // PEM bundle that verifies the endpoint's own certificate. Empty for plain
+  // HTTP or a publicly trusted certificate. Never a backend or target CA
+  // passed through.
+  bytes ca_pem = 2;
+  // Authenticates the core to this endpoint of the driver. Empty when the
+  // endpoint needs none. Never a backend or target credential: those stay
+  // inside the driver.
+  string bearer_token = 3;
+}
