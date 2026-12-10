@@ -35,6 +35,9 @@ const (
 
 	identityService = "identity"
 	failingOutput   = "kube-0"
+
+	statusHealthy   = "healthy"
+	statusUnhealthy = "unhealthy"
 )
 
 type config struct {
@@ -122,11 +125,11 @@ func start(args []string) error {
 		return fmt.Errorf("parsing config: %w", err)
 	}
 
-	status := readyz{Status: "healthy", PID: os.Getpid(), Services: map[string]service{
-		identityService: {Status: "healthy"},
+	status := readyz{Status: statusHealthy, PID: os.Getpid(), Services: map[string]service{
+		identityService: {Status: statusHealthy},
 	}}
 	if mode == modeSessionUnhealthy {
-		status.Services[identityService] = service{Status: "unhealthy", Reason: "fake: renewal refused"}
+		status.Services[identityService] = service{Status: statusUnhealthy, Reason: "fake: renewal refused"}
 	}
 	kubeconfig := os.Getenv("FAKETBOT_KUBECONFIG")
 	for _, o := range cfg.Outputs {
@@ -134,10 +137,10 @@ func start(args []string) error {
 			return err
 		}
 		if mode == modeTargetUnhealthy && o.Name == failingOutput {
-			status.Services[o.Name] = service{Status: "unhealthy", Reason: "fake: unable to fetch cluster"}
+			status.Services[o.Name] = service{Status: statusUnhealthy, Reason: "fake: unable to fetch cluster"}
 			continue
 		}
-		status.Services[o.Name] = service{Status: "healthy"}
+		status.Services[o.Name] = service{Status: statusHealthy}
 		if kubeconfig != "" {
 			if err := writeKubeconfig(kubeconfig, o.Destination.Path); err != nil {
 				return err
@@ -145,8 +148,8 @@ func start(args []string) error {
 		}
 	}
 	for _, s := range status.Services {
-		if s.Status != "healthy" {
-			status.Status = "unhealthy"
+		if s.Status != statusHealthy {
+			status.Status = statusUnhealthy
 		}
 	}
 
@@ -155,7 +158,7 @@ func start(args []string) error {
 		return err
 	}
 	code := http.StatusOK
-	if status.Status != "healthy" {
+	if status.Status != statusHealthy {
 		code = http.StatusServiceUnavailable
 	}
 	mux := http.NewServeMux()

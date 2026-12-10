@@ -15,7 +15,14 @@ import (
 
 var _ runner.Sink = (*Sink)(nil)
 
-var probeLabels = []string{"backend", "target", "target_kind", "target_source", "client_kind", "client_version", "check"}
+const labelBackend = "backend"
+
+var (
+	probeLabels        = []string{labelBackend, "target", "target_kind", "target_source", "client_kind", "client_version", "check"}
+	driverUpLabels     = []string{labelBackend}
+	backendInfoLabels  = []string{labelBackend, "backend_kind", "driver_version", "component", "version"}
+	backendStateLabels = []string{labelBackend, "state"}
+)
 
 // infoKey identifies one access_prober_backend_info series of a backend.
 type infoKey struct {
@@ -60,15 +67,15 @@ func New(reg prometheus.Registerer) *Sink {
 		driverUp: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "access_prober_driver_up",
 			Help: "Whether the driver of a backend answered its last info call.",
-		}, []string{"backend"}),
+		}, driverUpLabels),
 		backendInfo: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "access_prober_backend_info",
 			Help: "Versions of the server components of a backend.",
-		}, []string{"backend", "backend_kind", "driver_version", "component", "version"}),
+		}, backendInfoLabels),
 		backendState: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "access_prober_backend_state",
 			Help: "State of the driver's own session with the backend: 1 for the current state, 0 for the others.",
-		}, []string{"backend", "state"}),
+		}, backendStateLabels),
 		observations: map[[7]string]map[string]struct{}{},
 		infos:        map[string]map[infoKey]struct{}{},
 	}
@@ -172,9 +179,9 @@ func (c collector) vecs() []namedVec {
 		{s.duration, probeLabels},
 		{s.lastRun, probeLabels},
 		{s.observation, withName},
-		{s.driverUp, []string{"backend"}},
-		{s.backendInfo, []string{"backend", "backend_kind", "driver_version", "component", "version"}},
-		{s.backendState, []string{"backend", "state"}},
+		{s.driverUp, driverUpLabels},
+		{s.backendInfo, backendInfoLabels},
+		{s.backendState, backendStateLabels},
 	}
 }
 
