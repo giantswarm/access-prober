@@ -103,7 +103,7 @@ func (s *Supervisor) Status() (running bool, exits int, lastExit string) {
 // and whatever it starts can be signalled together, and with SIGTERM as its
 // parent-death signal, so that it does not outlive the driver.
 func (s *Supervisor) command(stdout, stderr io.Writer) *exec.Cmd {
-	cmd := exec.Command(s.tbotPath, "start", "-c", s.configPath, "--log-format", "json")
+	cmd := exec.Command(s.tbotPath, "start", "-c", s.configPath, "--log-format", "json") //nolint:gosec // G204: both paths come from the driver's own configuration, not from probe input.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr

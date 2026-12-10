@@ -12,10 +12,20 @@ linters:
     - gosec
     - goconst
     - depguard
+  exclusions:
+    rules:
+      # Test fixtures repeat literals, and tests write loose permissions and
+      # read temp paths on purpose (e.g. to check the driver tightens a 0644
+      # file to 0600); keep both checks on production code.
+      - path: _test\.go
+        linters:
+          - goconst
+          - gosec
+      # Test-only helpers: a fake tbot binary and the helper that builds it.
+      - path: drivers/teleport/(faketbot|teleporttest)/
+        linters:
+          - gosec
   settings:
-    goconst:
-      # Test fixtures repeat literals intentionally; keep production checks.
-      ignore-tests: true
     depguard:
       rules:
         core:

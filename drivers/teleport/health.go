@@ -195,7 +195,7 @@ func (p *Poller) get(ctx context.Context, url string, timeout time.Duration) (in
 	if err != nil {
 		return 0, nil, err
 	}
-	resp, err := p.client.Do(req)
+	resp, err := p.client.Do(req) //nolint:gosec // G704: the URL is the configured proxy or tbot diag address, not probe input.
 	if err != nil {
 		return 0, nil, err
 	}
