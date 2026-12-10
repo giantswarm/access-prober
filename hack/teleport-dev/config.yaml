@@ -1,0 +1,13 @@
+interval: 30s
+timeout: 20s
+backends:
+  - name: teleport-test
+    driver:
+      address: 127.0.0.1:9090
+    targets:
+      - name: teleport-test-eks
+        ref: test.teleport.giantswarm.io
+        kind: kube
+        params:
+          namespace: access-prober
+          expectUser: bot-access-prober-dev

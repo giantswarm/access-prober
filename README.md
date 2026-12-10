@@ -1,6 +1,6 @@
 # access-prober
 
-access-prober runs backend-neutral access checks against Kubernetes targets and exports the results as Prometheus metrics. Every access to a target goes from the prober core through a separate driver process, so the core never holds backend credentials. This first version ships one check (`kube-api`) and one reference driver (`driver-direct`).
+access-prober runs backend-neutral access checks against Kubernetes targets and exports the results as Prometheus metrics. Every access to a target goes from the prober core through a separate driver process, so the core never holds backend credentials. It ships one check (`kube-api`) and two drivers: the reference driver `driver-direct` and `driver-teleport`.
 
 The design document is `access-e2e-testing-planning/2026-11-25-access-e2e-testing-design.md` (in the planning repository, next to this one).
 
@@ -10,6 +10,7 @@ The design document is `access-e2e-testing-planning/2026-11-25-access-e2e-testin
 make test              # unit tests
 make test-integration  # tests that need a Kubernetes API (envtest), including the end-to-end loop
 make demo              # kind cluster + driver-direct + prober; needs kind, kubectl and Docker
+make demo-teleport     # driver-teleport + prober against the test Teleport cluster; see below
 make lint              # buf lint on the driver contract, then golangci-lint, including the import rule below
 ```
 
@@ -47,6 +48,56 @@ To see how a driver outage is reported, stop `bin/driver-direct` while the demo 
 ```
 curl -s localhost:8080/metrics | grep -E '^access_prober_(check_status|driver_up|backend_state)'
 ```
+
+## Run against the test Teleport cluster
+
+`driver-teleport` implements the driver contract for Teleport. It runs `tbot` as a child process, serves each target through the same token-protected proxy as `driver-direct`, and reports the state of its own session with Teleport. A target's `ref` is its Kubernetes cluster name in Teleport.
+
+`make demo-teleport` runs it from a laptop against `test.teleport.giantswarm.io`, together with the prober, and probes that cluster's own EKS cluster. Ctrl-C stops both.
+
+### What it needs
+
+- `tbot` on `PATH`. The first run, on 2026-12-09, used 17.7.30 against a server at 18.11.13; no other version has been tried.
+- The Teleport side, declared in `giantswarm/teleport-fleet` under `kubernetes/envs/test/templates/`: the role and the bot `access-prober-dev`, the join token `bot-access-prober-dev`, and the namespace `access-prober` with its Role and RoleBinding on the test EKS cluster.
+- The bot's keypair in the state directory, `~/.local/state/access-prober/teleport-test`. The join token carries its public key, so a new keypair means a change to the token in teleport-fleet.
+- Ports 8080, 9090, 9091 and 9092 free on loopback.
+
+To make a new keypair, create the state directory and `storage/` inside it with mode `0700` first, because `tbot keypair create` does not create them:
+
+```
+install -d -m 700 "$HOME/.local/state/access-prober" "$HOME/.local/state/access-prober/teleport-test" "$HOME/.local/state/access-prober/teleport-test/storage"
+tbot keypair create --proxy-server test.teleport.giantswarm.io:443 --storage "file://$HOME/.local/state/access-prober/teleport-test/storage"
+```
+
+### The state directory
+
+It holds the bot's private key, its current identity and one kubeconfig per target, so it is a credential. Keep it out of the repository, do not copy it, and leave its mode at `0700`: the driver refuses to start if group or others can read it. `make demo-teleport` never creates or changes it.
+
+### What the driver refuses and enforces
+
+- It listens on loopback only. Its endpoints have no TLS yet.
+- It accepts the join methods `bound_keypair` and `kubernetes` only. `--join-token` is the name of the join token, never a secret.
+- It does not start while something answers on the `tbot` diagnostics address (9092): an earlier `tbot` may still be running.
+- It removes the kubeconfigs of an earlier run at every start, so a changed target list never reuses old credentials.
+- `tbot` stops with the driver, also when the driver is killed or its terminal is closed.
+
+### What to expect
+
+- **Start:** the first probe fails with `no kubeconfig yet`. `tbot` needs about 10 seconds to join and write the kubeconfig, so with the 30-second interval the second probe passes. The state reads `unknown` until then.
+- **Passing:** the probe's message is `ok as bot-access-prober-dev`, and `access_prober_backend_info` shows the proxy's version as component `proxy`.
+- **`tbot` restarts:** the supervisor starts it again after one second. The state reads `rejected` for one round, until the new `tbot` reports healthy. The probe keeps passing on the kubeconfig it already has.
+- **A target that is not registered in Teleport:** only that probe fails. For about 36 seconds its message is `no kubeconfig yet`, while `tbot` retries five times; then it carries `tbot`'s reason, such as `kubernetes cluster "does-not-exist" not found`. Other targets pass and the state stays `healthy`.
+- **The driver is gone:** probes read `skipped` and `access_prober_driver_up` is 0.
+
+- **The bot is locked or otherwise refused:** the probe fails at its next round. The state turns `rejected` only after `tbot`'s next renewal has failed, which took 3.5 minutes in the first drill; until then a failing probe stands beside a `healthy` state. Probes never read `skipped`. When the refusal ends, the probe passes again within a round and the state follows within about two minutes, with no restart.
+
+- **The network is gone:** the state turns `unreachable` within about 20 seconds and the probe fails at its next round. Probes never read `skipped`. When the network returns, the probe passes within a round. While `tbot` recovers, the state reads `unknown` with the message `recovering after an outage`, for at most two minutes after the proxy answers again; then it is `healthy`, or `rejected` if the session is still refused. In the first drill, before this rule existed, the state read `rejected` for a minute at that point although nothing was refused; the rule has tests but has not been seen in a real outage yet.
+
+Not tried yet: suspending the laptop for longer than the 20-minute credential lifetime. The driver is built to recover from it on its own, but that has not been seen.
+
+### Removing it
+
+Revert the four `access-prober-dev` files in teleport-fleet and delete the state directory.
 
 ## When a probe is not passing
 
