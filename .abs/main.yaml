@@ -1,0 +1,5 @@
+replace-chart-version-with-git: true
+generate-metadata: true
+chart-dir: ./helm/access-prober
+destination: ./build
+helm-template-extra-values: ./helm/access-prober/ci/ci-values.yaml
