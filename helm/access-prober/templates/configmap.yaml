@@ -1,0 +1,16 @@
+{{- $backends := list }}
+{{- range $i, $b := .Values.backends }}
+{{- $driver := dict "address" (include "access-prober.driverAddress" (dict "index" $i "offset" 0)) }}
+{{- $backends = append $backends (dict "name" $b.name "driver" $driver "targets" $b.targets) }}
+{{- end }}
+{{- $config := dict "instance" .Values.instance "interval" .Values.interval "timeout" .Values.timeout "listenAddress" ":8080" "backends" $backends }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+data:
+  config.yaml: |
+    {{- toYaml $config | nindent 4 }}

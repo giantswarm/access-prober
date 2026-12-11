@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -19,7 +20,8 @@ import (
 	"github.com/giantswarm/access-prober/drivers/teleport"
 )
 
-// version is overridden at build time with -ldflags -X.
+// version is overridden at build time with -ldflags -X. Without it the driver
+// reads the version Go stamps into the binary (see driverVersion).
 var version = "dev"
 
 type targetFlags []string
@@ -89,6 +91,8 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
+	info, ok := debug.ReadBuildInfo()
+
 	return teleport.Run(ctx, teleport.Options{
 		Config: teleport.Config{
 			ProxyServer:     *proxyServer,
@@ -101,7 +105,7 @@ func run(log *slog.Logger) error {
 			Targets:         targets,
 		},
 		TbotPath: *tbotPath,
-		Version:  version,
+		Version:  driverVersion(version, info, ok),
 		GRPC:     grpcLis,
 		HTTP:     httpLis,
 		Log:      log,

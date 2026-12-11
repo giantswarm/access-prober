@@ -143,3 +143,17 @@ func TestLoadReadsFile(t *testing.T) {
 		t.Fatal("no error for missing file")
 	}
 }
+
+func TestParseInstance(t *testing.T) {
+	base := "backends:\n  - name: b\n    driver: {address: \"127.0.0.1:9090\"}\n"
+	cfg, err := config.Parse([]byte("instance: gazelle-cicdprod\n" + base))
+	if err != nil || cfg.Instance != "gazelle-cicdprod" {
+		t.Fatalf("got %q, %v", cfg.Instance, err)
+	}
+	if cfg, err := config.Parse([]byte(base)); err != nil || cfg.Instance != "" {
+		t.Fatalf("no instance: got %q, %v", cfg.Instance, err)
+	}
+	if _, err := config.Parse([]byte("instance: Bad_Name\n" + base)); err == nil || !strings.Contains(err.Error(), "instance") {
+		t.Fatalf("want an error naming instance, got %v", err)
+	}
+}

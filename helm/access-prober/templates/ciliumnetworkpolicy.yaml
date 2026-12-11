@@ -1,0 +1,53 @@
+{{- /* ciliumNetworkPolicy is set by the app platform, not by values.yaml. */}}
+{{- if and (dig "ciliumNetworkPolicy" "enabled" false .Values.AsMap) (.Capabilities.APIVersions.Has "cilium.io/v2") }}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      {{- include "labels.selector" . | nindent 6 }}
+  egress:
+  # DNS, with a dns rule so that Cilium learns the addresses toFQDNs allows.
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:k8s-app: kube-dns
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:k8s-app: coredns
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:k8s-app: k8s-dns-node-cache
+    toPorts:
+    - ports:
+      - port: "53"
+        protocol: ANY
+      - port: "1053"
+        protocol: ANY
+      rules:
+        dns:
+        - matchPattern: "*"
+  {{- range .Values.backends }}
+  # The Teleport proxy of backend {{ .name }}.
+  {{- $proxy := splitList ":" .teleport.proxyServer }}
+  - toFQDNs:
+    - matchName: {{ first $proxy | quote }}
+    toPorts:
+    - ports:
+      - port: {{ last $proxy | quote }}
+        protocol: TCP
+  {{- end }}
+  ingress:
+  # Scrapes of the prober's metrics.
+  - fromEntities:
+    - cluster
+    toPorts:
+    - ports:
+      - port: "8080"
+        protocol: TCP
+{{- end }}

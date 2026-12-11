@@ -1,3 +1,6 @@
+# Optional: names this prober installation, so probers that share a target keep
+# separate probe objects. Lowercase letters, digits and dashes.
+# instance: demo
 interval: 10s
 timeout: 5s
 backends:

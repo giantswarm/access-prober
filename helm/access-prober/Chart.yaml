@@ -9,14 +9,14 @@ appVersion: 0.0.1
 # Make sure your name DOES NOT end in "app" or "-app".
 name: access-prober
 
-# Please describe what the app provides in a sentence or two.
-description: Please add description
+description: Runs backend-neutral access checks against Kubernetes targets through a Teleport driver sidecar per backend and exports the results as Prometheus metrics.
 
 # URL of the GitHub repository that is the source of this Chart.yaml file.
 home: https://github.com/giantswarm/access-prober
-# Replace with 1-3 topical keywords, used for search in the catalog.
 keywords:
-  - "{KEYWORD}"
+  - teleport
+  - access
+  - monitoring
 
 # Default Giant Swarm icon, so that the first build passes the icon checks.
 # Replace it with the app's own icon: add it to https://github.com/giantswarm/web-assets
@@ -24,11 +24,10 @@ keywords:
 icon: https://s.giantswarm.io/app-icons/giantswarm/1/light.svg
 
 sources:
-- https://github.com/some-org/some-repo
+- https://github.com/giantswarm/access-prober
 version: 0.0.0-dev
 annotations:
-  # Adapt to 'giantswarm' if this application is not to be deployed by customers
-  io.giantswarm.application.audience: all
+  io.giantswarm.application.audience: giantswarm
   # Adapt to 'true' if Giant Swarm takes responsibility for this app where it's deplyed
   io.giantswarm.application.managed: "false"
   # Team owning this app, used through .Chart.Annotations in templates/_helpers.tpl.

@@ -1,0 +1,58 @@
+suite: podmonitor
+templates:
+- podmonitor.yaml
+values:
+- ../ci/ci-values.yaml
+tests:
+- it: scrapes the metrics port for the giantswarm tenant
+  capabilities:
+    apiVersions:
+    - monitoring.coreos.com/v1
+  asserts:
+  - hasDocuments:
+      count: 1
+  - isKind:
+      of: PodMonitor
+  - equal:
+      path: metadata.name
+      value: access-prober
+  - equal:
+      path: metadata.labels["observability.giantswarm.io/tenant"]
+      value: giantswarm
+  - equal:
+      path: metadata.labels["app.kubernetes.io/name"]
+      value: access-prober
+  - equal:
+      path: spec.selector.matchLabels
+      value:
+        app.kubernetes.io/name: access-prober
+        app.kubernetes.io/instance: RELEASE-NAME
+  - equal:
+      path: spec.podMetricsEndpoints[0].port
+      value: metrics
+
+- it: uses the configured tenant
+  capabilities:
+    apiVersions:
+    - monitoring.coreos.com/v1
+  set:
+    monitoring.tenant: shield
+  asserts:
+  - equal:
+      path: metadata.labels["observability.giantswarm.io/tenant"]
+      value: shield
+
+- it: is absent when monitoring is disabled
+  capabilities:
+    apiVersions:
+    - monitoring.coreos.com/v1
+  set:
+    monitoring.enabled: false
+  asserts:
+  - hasDocuments:
+      count: 0
+
+- it: is absent without the monitoring.coreos.com/v1 API
+  asserts:
+  - hasDocuments:
+      count: 0

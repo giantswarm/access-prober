@@ -1,0 +1,121 @@
+{{- include "access-prober.validate" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+spec:
+  # The prober keeps its state in memory and probes as one installation, so
+  # it runs once and is replaced, never run twice.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "labels.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "labels.common" . | nindent 8 }}
+      annotations:
+        app.giantswarm.io/config-checksum: {{ include (print .Template.BasePath "/configmap.yaml") . | sha256sum | quote }}
+    spec:
+      serviceAccountName: {{ include "name" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: prober
+        image: {{ include "access-prober.image" (dict "root" . "image" .Values.image) }}
+        args:
+        - --config
+        - /etc/access-prober/config.yaml
+        ports:
+        - name: metrics
+          containerPort: 8080
+          protocol: TCP
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: metrics
+          periodSeconds: 10
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: metrics
+          periodSeconds: 10
+        resources:
+          {{- toYaml .Values.resources | nindent 10 }}
+        securityContext:
+          {{- include "access-prober.containerSecurityContext" . | nindent 10 }}
+        volumeMounts:
+        - name: config
+          mountPath: /etc/access-prober
+          readOnly: true
+      {{- range $i, $b := .Values.backends }}
+      {{- $t := $b.teleport }}
+      {{- $join := dict "index" $i "join" $t.join }}
+      # The driver listens on loopback only, so it has no probes:
+      # access_prober_driver_up reports whether it answers the prober.
+      - name: driver-{{ $b.name }}
+        image: {{ include "access-prober.image" (dict "root" $ "image" $.Values.drivers.teleport.image) }}
+        args:
+        - --grpc-address
+        - {{ include "access-prober.driverAddress" (dict "index" $i "offset" 0) }}
+        - --http-address
+        - {{ include "access-prober.driverAddress" (dict "index" $i "offset" 1) }}
+        - --tbot-diag-address
+        - {{ include "access-prober.driverAddress" (dict "index" $i "offset" 2) }}
+        - --proxy-server
+        - {{ $t.proxyServer | quote }}
+        - --join-method
+        - {{ $t.join.method | quote }}
+        - --join-token
+        - {{ $t.join.token | quote }}
+        - --credential-ttl
+        - {{ $t.credentialTTL | default "20m" | quote }}
+        - --renewal-interval
+        - {{ $t.renewalInterval | default "5m" | quote }}
+        - --tbot-path
+        - /usr/local/bin/tbot
+        # A subdirectory of the volume: the driver refuses a state directory
+        # that group or others can access, and the volume's root is the
+        # fsGroup's.
+        - --state-dir
+        - /var/lib/access-prober/state
+        {{- range splitList "\n" (include "access-prober.teleport.targets" $b) }}
+        - --target
+        - {{ . | quote }}
+        {{- end }}
+        env:
+        {{- include "access-prober.teleport.joinEnv" $join | nindent 8 }}
+        resources:
+          {{- toYaml $.Values.drivers.teleport.resources | nindent 10 }}
+        securityContext:
+          {{- include "access-prober.containerSecurityContext" $ | nindent 10 }}
+        volumeMounts:
+        {{- include "access-prober.teleport.joinVolumeMount" $join | nindent 8 }}
+        - name: state-{{ $i }}
+          mountPath: /var/lib/access-prober
+      {{- end }}
+      volumes:
+      - name: config
+        configMap:
+          name: {{ include "name" . }}
+      {{- range $i, $b := .Values.backends }}
+      {{- include "access-prober.teleport.joinVolume" (dict "index" $i "join" $b.teleport.join) | nindent 6 }}
+      # tbot's identity and the kubeconfigs it writes: kept in memory and
+      # gone with the pod.
+      - name: state-{{ $i }}
+        emptyDir:
+          medium: Memory
+          sizeLimit: 16Mi
+      {{- end }}

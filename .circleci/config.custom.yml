@@ -1,0 +1,5 @@
+# Read by `devctl gen circleci` on every regeneration: the generated
+# execute-chart-tests job also waits for the named jobs of .circleci/custom.yml.
+chart_tests:
+  requires:
+  - push-driver-teleport-to-registries

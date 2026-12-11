@@ -36,3 +36,113 @@ Selector labels
 app.kubernetes.io/name: {{ include "name" . | quote }}
 app.kubernetes.io/instance: {{ .Release.Name | quote }}
 {{- end -}}
+
+{{/*
+The image of a container: <registry.domain>/<name>:<tag>, the tag defaulting
+to the chart's appVersion. Takes a dict with "root" (the chart's context) and
+"image" (a map with name and tag).
+*/}}
+{{- define "access-prober.image" -}}
+{{- printf "%s/%s:%s" .root.Values.registry.domain .image.name (.image.tag | default .root.Chart.AppVersion) -}}
+{{- end -}}
+
+{{/*
+A loopback address of the driver of backend number "index" (from 0): its gRPC
+listener is 9090+10*index, and "offset" 1 and 2 are its HTTP proxy and tbot's
+diagnostics listener.
+*/}}
+{{- define "access-prober.driverAddress" -}}
+{{- printf "127.0.0.1:%d" (add 9090 (mul 10 .index) .offset) -}}
+{{- end -}}
+
+{{/*
+The security context of every container: PSS restricted with a read-only root
+file system.
+*/}}
+{{- define "access-prober.containerSecurityContext" -}}
+allowPrivilegeEscalation: false
+capabilities:
+  drop:
+  - ALL
+readOnlyRootFilesystem: true
+runAsNonRoot: true
+runAsUser: 65532
+runAsGroup: 65532
+seccompProfile:
+  type: RuntimeDefault
+{{- end -}}
+
+{{/*
+Fails the render, naming the value, when a required value is missing or a
+backend has a kind the chart has no driver for. The values schema checks the
+shape of the values; this checks what it cannot.
+*/}}
+{{- define "access-prober.validate" -}}
+{{- $_ := required "instance is required: name this installation, normally after the host cluster" .Values.instance -}}
+{{- if not .Values.backends -}}
+{{- fail "backends is required: configure at least one backend" -}}
+{{- end -}}
+{{- range $i, $b := .Values.backends -}}
+{{- if ne $b.kind "teleport" -}}
+{{- fail (printf "backends[%d].kind %q is not supported: the only kind is teleport" $i $b.kind) -}}
+{{- end -}}
+{{- $_ := required (printf "backends[%d].teleport is required with kind teleport" $i) $b.teleport -}}
+{{- if not (include "access-prober.teleport.targets" $b) -}}
+{{- fail (printf "backends[%d].targets needs at least one target of kind kube" $i) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The distinct refs of a backend's kube targets, one per line; a target's ref
+defaults to its name, as in the prober.
+*/}}
+{{- define "access-prober.teleport.targets" -}}
+{{- $refs := list -}}
+{{- range .targets -}}
+{{- if eq .kind "kube" -}}
+{{- $refs = append $refs (.ref | default .name) -}}
+{{- end -}}
+{{- end -}}
+{{- $refs | uniq | join "\n" -}}
+{{- end -}}
+
+{{/*
+What the driver of a backend needs to join Teleport with its join method:
+a volume, its mount and environment. Each takes a dict with "index" (the
+backend's number) and "join" (its teleport.join). The kubernetes method
+joins with a projected ServiceAccount token whose audience is the Teleport
+cluster's name; tbot reads it from KUBERNETES_TOKEN_PATH.
+*/}}
+{{- define "access-prober.teleport.joinVolume" -}}
+{{- if eq .join.method "kubernetes" -}}
+- name: join-{{ .index }}
+  projected:
+    sources:
+    - serviceAccountToken:
+        path: join-sa-token
+        expirationSeconds: 600
+        audience: {{ .join.audience | quote }}
+{{- else -}}
+{{- fail (printf "backends[%d].teleport.join.method %q is not supported" .index .join.method) -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "access-prober.teleport.joinVolumeMount" -}}
+{{- if eq .join.method "kubernetes" -}}
+- name: join-{{ .index }}
+  mountPath: /var/run/secrets/tokens
+  readOnly: true
+{{- else -}}
+{{- fail (printf "backends[%d].teleport.join.method %q is not supported" .index .join.method) -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "access-prober.teleport.joinEnv" -}}
+{{- if eq .join.method "kubernetes" -}}
+- name: KUBERNETES_TOKEN_PATH
+  value: /var/run/secrets/tokens/join-sa-token
+{{- else -}}
+{{- fail (printf "backends[%d].teleport.join.method %q is not supported" .index .join.method) -}}
+{{- end -}}
+{{- end -}}

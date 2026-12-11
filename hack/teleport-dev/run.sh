@@ -29,7 +29,7 @@ if [ ! -d "$state_dir" ]; then
   exit 1
 fi
 
-make build
+make build-binaries
 
 pids=()
 cleanup() {

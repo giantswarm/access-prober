@@ -29,9 +29,15 @@ linters:
     depguard:
       rules:
         core:
+          # Everything is core unless excluded: the prober's package main in the
+          # repository root, internal/ and any new top-level directory. The
+          # globs are matched against absolute paths, so a checkout below a
+          # directory named cmd, drivers or test switches the guard off.
           files:
-            - "**/internal/**"
-            - "**/cmd/prober/**"
+            - $all
+            - "!**/cmd/**"
+            - "!**/drivers/**"
+            - "!**/test/**"
           deny:
             - pkg: github.com/giantswarm/access-prober/drivers
               desc: the core must not import backend code

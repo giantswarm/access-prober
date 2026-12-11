@@ -1,0 +1,80 @@
+suite: ciliumnetworkpolicy
+templates:
+- ciliumnetworkpolicy.yaml
+values:
+- ../ci/ci-values.yaml
+tests:
+- it: allows DNS, the proxy of each backend and scrapes from the cluster
+  capabilities:
+    apiVersions:
+    - cilium.io/v2
+  set:
+    ciliumNetworkPolicy.enabled: true
+  asserts:
+  - hasDocuments:
+      count: 1
+  - isKind:
+      of: CiliumNetworkPolicy
+  - equal:
+      path: metadata.name
+      value: access-prober
+  - equal:
+      path: spec.endpointSelector.matchLabels
+      value:
+        app.kubernetes.io/name: access-prober
+        app.kubernetes.io/instance: RELEASE-NAME
+  - contains:
+      path: spec.egress[0].toEndpoints
+      content:
+        matchLabels:
+          k8s:io.kubernetes.pod.namespace: kube-system
+          k8s:k8s-app: coredns
+  - equal:
+      path: spec.egress[0].toPorts[0].rules.dns
+      value:
+      - matchPattern: "*"
+  - equal:
+      path: spec.egress[1].toFQDNs[0].matchName
+      value: test.teleport.giantswarm.io
+  - equal:
+      path: spec.egress[1].toPorts[0].ports
+      value:
+      - port: "443"
+        protocol: TCP
+  - equal:
+      path: spec.ingress
+      value:
+      - fromEntities:
+        - cluster
+        toPorts:
+        - ports:
+          - port: "8080"
+            protocol: TCP
+
+- it: allows the proxy of a second backend
+  capabilities:
+    apiVersions:
+    - cilium.io/v2
+  set:
+    ciliumNetworkPolicy.enabled: true
+  values:
+  - ./values/two-backends.yaml
+  asserts:
+  - equal:
+      path: spec.egress[2].toFQDNs[0].matchName
+      value: teleport.giantswarm.io
+
+- it: is absent unless enabled
+  capabilities:
+    apiVersions:
+    - cilium.io/v2
+  asserts:
+  - hasDocuments:
+      count: 0
+
+- it: is absent without the cilium.io/v2 API
+  set:
+    ciliumNetworkPolicy.enabled: true
+  asserts:
+  - hasDocuments:
+      count: 0

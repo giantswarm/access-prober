@@ -21,7 +21,7 @@ fi
 kubectl --kubeconfig "$kubeconfig" create namespace access-prober --dry-run=client -o yaml |
   kubectl --kubeconfig "$kubeconfig" apply -f -
 
-make build
+make build-binaries
 
 pids=()
 cleanup() {
