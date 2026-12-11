@@ -147,3 +147,182 @@ tests:
           anything: goes
   asserts:
   - notFailedTemplate: {}
+
+- it: rejects an instance the prober refuses
+  template: deployment.yaml
+  set:
+    instance: Gazelle_CICD
+  asserts:
+  - failedTemplate:
+      errorPattern: "at '/instance': .*pattern"
+
+- it: rejects an empty join token
+  template: deployment.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: "test.teleport.giantswarm.io:443"
+        join:
+          method: kubernetes
+          token: ""
+          audience: "test.teleport.giantswarm.io"
+      targets:
+      - name: eks
+        kind: kube
+  asserts:
+  - failedTemplate:
+      errorPattern: "at '/backends/0/teleport/join/token': .*minLength"
+
+- it: rejects an empty audience
+  template: deployment.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: "test.teleport.giantswarm.io:443"
+        join:
+          method: kubernetes
+          token: "bot-access-prober-gazelle-cicdprod"
+          audience: ""
+      targets:
+      - name: eks
+        kind: kube
+  asserts:
+  - failedTemplate:
+      errorPattern: "at '/backends/0/teleport/join/audience': .*minLength"
+
+- it: rejects a backend name the prober refuses
+  template: deployment.yaml
+  set:
+    backends:
+    - name: Teleport_Test
+      kind: teleport
+      teleport:
+        proxyServer: "test.teleport.giantswarm.io:443"
+        join:
+          method: kubernetes
+          token: "bot-access-prober-gazelle-cicdprod"
+          audience: "test.teleport.giantswarm.io"
+      targets:
+      - name: eks
+        kind: kube
+  asserts:
+  - failedTemplate:
+      errorPattern: "at '/backends/0/name': .*pattern"
+
+- it: accepts a backend name of 56 characters
+  template: deployment.yaml
+  set:
+    backends:
+    - name: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      kind: teleport
+      teleport:
+        proxyServer: "test.teleport.giantswarm.io:443"
+        join:
+          method: kubernetes
+          token: "bot-access-prober-gazelle-cicdprod"
+          audience: "test.teleport.giantswarm.io"
+      targets:
+      - name: eks
+        kind: kube
+  asserts:
+  - notFailedTemplate: {}
+
+- it: rejects a backend name whose container name exceeds 63 characters
+  template: deployment.yaml
+  set:
+    backends:
+    - name: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      kind: teleport
+      teleport:
+        proxyServer: "test.teleport.giantswarm.io:443"
+        join:
+          method: kubernetes
+          token: "bot-access-prober-gazelle-cicdprod"
+          audience: "test.teleport.giantswarm.io"
+      targets:
+      - name: eks
+        kind: kube
+  asserts:
+  - failedTemplate:
+      errorPattern: "at '/backends/0/name': .*maxLength"
+
+- it: rejects a target name the prober refuses
+  template: deployment.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: "test.teleport.giantswarm.io:443"
+        join:
+          method: kubernetes
+          token: "bot-access-prober-gazelle-cicdprod"
+          audience: "test.teleport.giantswarm.io"
+      targets:
+      - name: EKS
+        kind: kube
+  asserts:
+  - failedTemplate:
+      errorPattern: "at '/backends/0/targets/0/name': .*pattern"
+
+- it: rejects a target kind the prober refuses
+  template: deployment.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: "test.teleport.giantswarm.io:443"
+        join:
+          method: kubernetes
+          token: "bot-access-prober-gazelle-cicdprod"
+          audience: "test.teleport.giantswarm.io"
+      targets:
+      - name: eks
+        kind: vm
+  asserts:
+  - failedTemplate:
+      errorPattern: "at '/backends/0/targets/0/kind': .*value must be one of"
+
+- it: rejects a target source the prober refuses
+  template: deployment.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: "test.teleport.giantswarm.io:443"
+        join:
+          method: kubernetes
+          token: "bot-access-prober-gazelle-cicdprod"
+          audience: "test.teleport.giantswarm.io"
+      targets:
+      - name: eks
+        kind: kube
+        source: generated
+  asserts:
+  - failedTemplate:
+      errorPattern: "at '/backends/0/targets/0/source': .*value must be"
+
+- it: rejects an IP address as the proxy host
+  template: deployment.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: "10.0.0.1:443"
+        join:
+          method: kubernetes
+          token: "bot-access-prober-gazelle-cicdprod"
+          audience: "test.teleport.giantswarm.io"
+      targets:
+      - name: eks
+        kind: kube
+  asserts:
+  - failedTemplate:
+      errorPattern: "at '/backends/0/teleport/proxyServer': .*pattern"

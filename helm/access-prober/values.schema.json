@@ -21,7 +21,8 @@
                     },
                     "name": {
                         "type": "string",
-                        "description": "The backend's name in the prober config, a metric label: lowercase letters, digits and dashes.",
+                        "description": "The backend's name in the prober config, a metric label: lowercase letters, digits and dashes, at most 56 so that the container driver-<name> stays within 63.",
+                        "maxLength": 56,
                         "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
                     },
                     "targets": {
@@ -42,10 +43,15 @@
                                     "type": "string"
                                 },
                                 "kind": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "enum": [
+                                        "kube",
+                                        "node"
+                                    ]
                                 },
                                 "name": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
                                 },
                                 "params": {
                                     "type": "object",
@@ -57,7 +63,10 @@
                                     "type": "string"
                                 },
                                 "source": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "enum": [
+                                        "existing"
+                                    ]
                                 }
                             }
                         }
@@ -87,7 +96,8 @@
                                 "properties": {
                                     "audience": {
                                         "type": "string",
-                                        "description": "The audience of the ServiceAccount token: the Teleport cluster's name."
+                                        "description": "The audience of the ServiceAccount token: the Teleport cluster's name.",
+                                        "minLength": 1
                                     },
                                     "method": {
                                         "type": "string",
@@ -98,14 +108,15 @@
                                     },
                                     "token": {
                                         "type": "string",
-                                        "description": "The name of the Teleport join token (not a secret)."
+                                        "description": "The name of the Teleport join token (not a secret).",
+                                        "minLength": 1
                                     }
                                 }
                             },
                             "proxyServer": {
                                 "type": "string",
-                                "description": "host:port of the Teleport proxy.",
-                                "pattern": "^[^:]+:[0-9]+$"
+                                "description": "host:port of the Teleport proxy. The host must be a DNS name, not an IP address: the network policy allows it by name.",
+                                "pattern": "^[-.a-zA-Z0-9]*[a-zA-Z][-.a-zA-Z0-9]*:[0-9]+$"
                             },
                             "renewalInterval": {
                                 "type": "string",
@@ -244,7 +255,8 @@
         },
         "instance": {
             "type": "string",
-            "description": "Required. Names this installation, normally after the host cluster (for example `gazelle-cicdprod`). The prober hashes it into the names of the objects it writes on a target, so two installations probing one target do not overwrite each other's. Lowercase letters, digits and dashes."
+            "description": "Required. Names this installation, normally after the host cluster (for example `gazelle-cicdprod`). The prober hashes it into the names of the objects it writes on a target, so two installations probing one target do not overwrite each other's. Lowercase letters, digits and dashes.",
+            "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
         },
         "interval": {
             "type": "string",

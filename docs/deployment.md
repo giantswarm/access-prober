@@ -16,7 +16,7 @@ backends:
 - name: teleport-test    # the backend's name: a metric label, and the sidecar is driver-teleport-test
   kind: teleport         # the only kind
   teleport:
-    proxyServer: test.teleport.giantswarm.io:443
+    proxyServer: test.teleport.giantswarm.io:443   # a DNS name, not an IP address
     join:
       method: kubernetes                     # the only method
       token: bot-access-prober-gazelle-cicdprod  # the name of the join token, not a secret
@@ -41,6 +41,11 @@ backends:
 - `image`, `drivers.teleport.image` and `registry.domain` default to the images of the chart's own version; `resources` and `drivers.teleport.resources` set the requests and limits. The chart's README (`helm/access-prober/README.md`) lists every value.
 
 The render fails, naming the value, when `instance` or `backends` is empty, when a backend's `kind` is not `teleport`, or when a backend has no `kube` target.
+
+The values schema rejects, before anything is installed, the values the prober or the driver would refuse at startup: an `instance`, backend `name` or target `name` that is not lowercase letters, digits and dashes; a backend `name` longer than 56 characters (its container, `driver-<name>`, may have at most 63); an empty `join.token` or `join.audience`; a target `kind` other than `kube` or `node`; a target `source` other than `existing`; and a `proxyServer` whose host is not a DNS name. The host must be a name, not an IP address, because the network policy allows the proxy by name (`toFQDNs`). Two rules the schema cannot express are checked only by the prober at startup, which then exits and restarts; as the Deployment is replaced rather than rolled, check them before an upgrade:
+
+- `timeout` must be shorter than `interval`.
+- Backend names must be distinct, and so must the target names within a backend.
 
 ### `instance`
 
