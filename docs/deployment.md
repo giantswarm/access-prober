@@ -59,29 +59,65 @@ Both images carry the chart's version as their tag. `access_prober_backend_info`
 
 Teleport's resources live in `giantswarm/teleport-fleet`, for the test cluster under `kubernetes/envs/test/templates/`, one file per resource:
 
-- A **role** that gives the bot what the checks need on the targets: the `kubernetes_labels` of the target clusters, a `kubernetes_groups` entry that the target binds to a Role in the check's namespace (see [What a target needs for `kube-api`](../README.md#what-a-target-needs-for-kube-api)), and `list` and `read` on `kube_cluster`.
-- A **bot** with that role, for example `access-prober`. The targets see it as the Kubernetes user `bot-access-prober`; put that in the target's `params.expectUser`.
+- A **label on every target**: each Kubernetes cluster the prober checks must carry the Teleport label `access-prober-target: 'true'` (a label of the cluster as Teleport registers it, set where its Teleport agent is configured), because the role below matches on it. A target without it is not reachable for the bot, and its probe fails.
+- A **role** that gives the bot what the checks need on the targets: the clusters with that label, as the Kubernetes group `access-prober`, which the target binds to a Role in the check's namespace (see [What a target needs for `kube-api`](../README.md#what-a-target-needs-for-kube-api)), and `list` and `read` on `kube_cluster`. The group has rights only where a RoleBinding names it.
+
+  ```yaml
+  apiVersion: resources.teleport.dev/v1
+  kind: TeleportRoleV7
+  metadata:
+    name: access-prober
+  spec:
+    allow:
+      kubernetes_labels:
+        access-prober-target: 'true'
+      kubernetes_groups:
+      - access-prober
+      kubernetes_resources:
+      - kind: '*'
+        name: '*'
+        namespace: '*'
+        verbs:
+        - '*'
+      rules:
+      - resources: ['kube_cluster']
+        verbs: ['list', 'read']
+  ```
+
+- A **bot** with that role. The targets see it as the Kubernetes user `bot-access-prober`; put that in the target's `params.expectUser`.
+
+  ```yaml
+  apiVersion: resources.teleport.dev/v1
+  kind: TeleportBotV1
+  metadata:
+    name: access-prober
+    namespace: teleport
+  spec:
+    roles:
+    - access-prober
+  ```
+
 - A **join token** per host cluster, named as in the backend's `join.token`, with `join_method: kubernetes`, `bot_name` the bot and `roles: [Bot]`. It allows the chart's ServiceAccount as `<namespace>:<serviceaccount>`: the ServiceAccount is `access-prober`, and the namespace is the one the chart is installed into. It names the host cluster's ServiceAccount issuer (see [A host on another provider](#a-host-on-another-provider)):
 
-```yaml
-apiVersion: resources.teleport.dev/v2
-kind: TeleportProvisionToken
-metadata:
-  name: bot-access-prober-gazelle-cicdprod
-  namespace: teleport
-spec:
-  bot_name: access-prober
-  join_method: kubernetes
-  kubernetes:
-    allow:
-    - service_account: access-prober:access-prober
-    type: oidc
-    oidc:
-      issuer: https://irsa.cicdprod.awsprod.gigantic.io
-      insecure_allow_http_issuer: false
-  roles:
-  - Bot
-```
+  ```yaml
+  apiVersion: resources.teleport.dev/v2
+  kind: TeleportProvisionToken
+  metadata:
+    name: bot-access-prober-gazelle-cicdprod
+    namespace: teleport
+  spec:
+    bot_name: access-prober
+    join_method: kubernetes
+    kubernetes:
+      allow:
+      - service_account: access-prober:access-prober
+      type: oidc
+      oidc:
+        issuer: https://irsa.cicdprod.awsprod.gigantic.io
+        insecure_allow_http_issuer: false
+    roles:
+    - Bot
+  ```
 
 The token file is the only place that names the host's issuer; the chart knows only a join method, a token name and an audience. The token's name is not a secret: Teleport checks the pod's ServiceAccount token against the issuer, its audience (the Teleport cluster's name) and the allowed ServiceAccount.
 
