@@ -1,3 +1,6 @@
 bin/
 /tmp/
 *.kubeconfig
+/.platforms
+/driver-teleport*
+/access-prober*
