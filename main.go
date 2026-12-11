@@ -1,5 +1,5 @@
-// Command prober runs access checks against the backends named in its config
-// file and serves the results as Prometheus metrics.
+// Command access-prober runs access checks against the backends named in its
+// config file and serves the results as Prometheus metrics.
 package main
 
 import (
