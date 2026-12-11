@@ -1,0 +1,297 @@
+suite: deployment
+templates:
+- deployment.yaml
+- configmap.yaml
+values:
+- ../ci/ci-values.yaml
+chart:
+  appVersion: 1.2.3
+tests:
+- it: runs the prober and one driver sidecar per backend
+  template: deployment.yaml
+  asserts:
+  - hasDocuments:
+      count: 1
+  - isKind:
+      of: Deployment
+  - equal:
+      path: metadata.name
+      value: access-prober
+  - lengthEqual:
+      path: spec.template.spec.containers
+      count: 2
+  - equal:
+      path: spec.template.spec.containers[0].name
+      value: prober
+  - equal:
+      path: spec.template.spec.containers[1].name
+      value: driver-teleport-test
+
+- it: passes the prober its config and serves metrics and health on 8080
+  template: deployment.yaml
+  asserts:
+  - equal:
+      path: spec.template.spec.containers[0].args
+      value:
+      - --config
+      - /etc/access-prober/config.yaml
+  - equal:
+      path: spec.template.spec.containers[0].ports
+      value:
+      - name: metrics
+        containerPort: 8080
+        protocol: TCP
+  - equal:
+      path: spec.template.spec.containers[0].livenessProbe.httpGet
+      value:
+        path: /healthz
+        port: metrics
+  - equal:
+      path: spec.template.spec.containers[0].readinessProbe.httpGet
+      value:
+        path: /healthz
+        port: metrics
+  - contains:
+      path: spec.template.spec.containers[0].volumeMounts
+      content:
+        name: config
+        mountPath: /etc/access-prober
+        readOnly: true
+
+- it: gives the first driver the flags of its backend on ports 9090 to 9092
+  template: deployment.yaml
+  asserts:
+  - equal:
+      path: spec.template.spec.containers[1].args
+      value:
+      - --grpc-address
+      - 127.0.0.1:9090
+      - --http-address
+      - 127.0.0.1:9091
+      - --tbot-diag-address
+      - 127.0.0.1:9092
+      - --proxy-server
+      - test.teleport.giantswarm.io:443
+      - --join-method
+      - kubernetes
+      - --join-token
+      - bot-access-prober-gazelle-cicdprod
+      - --credential-ttl
+      - 20m
+      - --renewal-interval
+      - 5m
+      - --tbot-path
+      - /usr/local/bin/tbot
+      - --state-dir
+      - /var/lib/access-prober/state
+      - --target
+      - test.teleport.giantswarm.io
+  - notExists:
+      path: spec.template.spec.containers[1].ports
+  - notExists:
+      path: spec.template.spec.containers[1].livenessProbe
+  - notExists:
+      path: spec.template.spec.containers[1].readinessProbe
+
+- it: gives the driver its join token and state directory
+  template: deployment.yaml
+  asserts:
+  - contains:
+      path: spec.template.spec.volumes
+      content:
+        name: join-0
+        projected:
+          sources:
+          - serviceAccountToken:
+              path: join-sa-token
+              expirationSeconds: 600
+              audience: test.teleport.giantswarm.io
+  - contains:
+      path: spec.template.spec.volumes
+      content:
+        name: state-0
+        emptyDir:
+          medium: Memory
+          sizeLimit: 16Mi
+  - equal:
+      path: spec.template.spec.containers[1].volumeMounts
+      value:
+      - name: join-0
+        mountPath: /var/run/secrets/tokens
+        readOnly: true
+      - name: state-0
+        mountPath: /var/lib/access-prober
+  - equal:
+      path: spec.template.spec.containers[1].env
+      value:
+      - name: KUBERNETES_TOKEN_PATH
+        value: /var/run/secrets/tokens/join-sa-token
+
+- it: gives a second backend its own ports, volumes and audience
+  template: deployment.yaml
+  values:
+  - ./values/two-backends.yaml
+  asserts:
+  - lengthEqual:
+      path: spec.template.spec.containers
+      count: 3
+  - equal:
+      path: spec.template.spec.containers[2].name
+      value: driver-teleport-prod
+  - equal:
+      path: spec.template.spec.containers[2].args
+      value:
+      - --grpc-address
+      - 127.0.0.1:9100
+      - --http-address
+      - 127.0.0.1:9101
+      - --tbot-diag-address
+      - 127.0.0.1:9102
+      - --proxy-server
+      - teleport.giantswarm.io:443
+      - --join-method
+      - kubernetes
+      - --join-token
+      - bot-access-prober-gazelle-cicdprod
+      - --credential-ttl
+      - 20m
+      - --renewal-interval
+      - 5m
+      - --tbot-path
+      - /usr/local/bin/tbot
+      - --state-dir
+      - /var/lib/access-prober/state
+      - --target
+      - eks
+  - contains:
+      path: spec.template.spec.volumes
+      content:
+        name: join-1
+        projected:
+          sources:
+          - serviceAccountToken:
+              path: join-sa-token
+              expirationSeconds: 600
+              audience: teleport.giantswarm.io
+  - contains:
+      path: spec.template.spec.volumes
+      content:
+        name: state-1
+        emptyDir:
+          medium: Memory
+          sizeLimit: 16Mi
+  - equal:
+      path: spec.template.spec.containers[2].volumeMounts
+      value:
+      - name: join-1
+        mountPath: /var/run/secrets/tokens
+        readOnly: true
+      - name: state-1
+        mountPath: /var/lib/access-prober
+
+- it: hardens every container
+  template: deployment.yaml
+  values:
+  - ./values/two-backends.yaml
+  asserts:
+  - equal:
+      path: spec.template.spec.containers[0].securityContext
+      value: &restricted
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+          - ALL
+        readOnlyRootFilesystem: true
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+  - equal:
+      path: spec.template.spec.containers[1].securityContext
+      value: *restricted
+  - equal:
+      path: spec.template.spec.containers[2].securityContext
+      value: *restricted
+
+- it: runs as 65532 with fsGroup and no API token
+  template: deployment.yaml
+  asserts:
+  - equal:
+      path: spec.template.spec.securityContext
+      value:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+  - equal:
+      path: spec.template.spec.automountServiceAccountToken
+      value: false
+  - equal:
+      path: spec.template.spec.serviceAccountName
+      value: access-prober
+
+- it: runs one replica and replaces it on update
+  template: deployment.yaml
+  asserts:
+  - equal:
+      path: spec.replicas
+      value: 1
+  - equal:
+      path: spec.strategy.type
+      value: Recreate
+
+- it: rolls the pod when the config changes
+  template: deployment.yaml
+  asserts:
+  - matchRegex:
+      path: spec.template.metadata.annotations["app.giantswarm.io/config-checksum"]
+      pattern: ^[0-9a-f]{64}$
+
+- it: sets requests and limits on every container
+  template: deployment.yaml
+  asserts:
+  - equal:
+      path: spec.template.spec.containers[0].resources
+      value:
+        requests:
+          cpu: 25m
+          memory: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+  - equal:
+      path: spec.template.spec.containers[1].resources
+      value:
+        requests:
+          cpu: 100m
+          memory: 192Mi
+        limits:
+          cpu: 250m
+          memory: 384Mi
+
+- it: takes the image tags from the chart's appVersion when they are empty
+  template: deployment.yaml
+  asserts:
+  - equal:
+      path: spec.template.spec.containers[0].image
+      value: gsoci.azurecr.io/giantswarm/access-prober:1.2.3
+  - equal:
+      path: spec.template.spec.containers[1].image
+      value: gsoci.azurecr.io/giantswarm/access-prober-driver-teleport:1.2.3
+
+- it: uses the image tags that are set
+  template: deployment.yaml
+  set:
+    image.tag: 0.9.0
+    drivers.teleport.image.tag: 0.9.1
+    registry.domain: registry.example.com
+  asserts:
+  - equal:
+      path: spec.template.spec.containers[0].image
+      value: registry.example.com/giantswarm/access-prober:0.9.0
+  - equal:
+      path: spec.template.spec.containers[1].image
+      value: registry.example.com/giantswarm/access-prober-driver-teleport:0.9.1

@@ -1,0 +1,42 @@
+suite: configmap
+templates:
+- configmap.yaml
+values:
+- ../ci/ci-values.yaml
+tests:
+- it: renders the prober config for one backend
+  asserts:
+  - isKind:
+      of: ConfigMap
+  - equal:
+      path: metadata.name
+      value: access-prober
+  - equal:
+      path: data["config.yaml"]
+      value: |
+        backends:
+        - driver:
+            address: 127.0.0.1:9090
+          name: teleport-test
+          targets:
+          - kind: kube
+            name: eks
+            params:
+              expectUser: bot-access-prober
+              namespace: access-prober
+            ref: test.teleport.giantswarm.io
+        instance: ats
+        interval: 30s
+        listenAddress: :8080
+        timeout: 20s
+
+- it: gives a second backend the address of its own driver
+  values:
+  - ./values/two-backends.yaml
+  asserts:
+  - matchRegex:
+      path: data["config.yaml"]
+      pattern: "address: 127\\.0\\.0\\.1:9090\\n  name: teleport-test\\n"
+  - matchRegex:
+      path: data["config.yaml"]
+      pattern: "address: 127\\.0\\.0\\.1:9100\\n  name: teleport-prod\\n"
