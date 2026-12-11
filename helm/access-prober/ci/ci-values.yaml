@@ -1,5 +1,29 @@
-# Values the CI render of this chart needs beyond the defaults in ../values.yaml.
-# app-build-suite passes this file to `helm template` (see `helm-template-extra-values` in .abs/main.yaml),
-# so a value the chart marks `required` and cannot default (an external endpoint, say) is filled here.
-# These values are only used by CI; they are never installed.
-{}
+# Values the CI runs of this chart need beyond the defaults in ../values.yaml:
+# `instance` and `backends` are required and have no default.
+#
+# app-build-suite passes this file to `helm template` (see
+# `helm-template-extra-values` in .abs/main.yaml), app-test-suite installs the
+# chart with it on the kind cluster of execute-chart-tests (see
+# `app-tests-app-config-file` in .ats/main.yaml), and the helm-unittest suites
+# in ../tests use it as their shared values. On kind the pod cannot join the
+# Teleport cluster, as the cluster's ServiceAccount tokens are not trusted
+# there; the smoke tests rely on that.
+instance: ats
+backends:
+- name: teleport-test
+  kind: teleport
+  teleport:
+    proxyServer: test.teleport.giantswarm.io:443
+    join:
+      method: kubernetes
+      token: bot-access-prober-gazelle-cicdprod
+      audience: test.teleport.giantswarm.io
+    credentialTTL: 20m
+    renewalInterval: 5m
+  targets:
+  - name: eks
+    ref: test.teleport.giantswarm.io
+    kind: kube
+    params:
+      namespace: access-prober
+      expectUser: bot-access-prober

@@ -1,0 +1,38 @@
+# The backend of ../../ci/ci-values.yaml and a second one, teleport-prod, with
+# its own proxy and audience.
+backends:
+- name: teleport-test
+  kind: teleport
+  teleport:
+    proxyServer: test.teleport.giantswarm.io:443
+    join:
+      method: kubernetes
+      token: bot-access-prober-gazelle-cicdprod
+      audience: test.teleport.giantswarm.io
+    credentialTTL: 20m
+    renewalInterval: 5m
+  targets:
+  - name: eks
+    ref: test.teleport.giantswarm.io
+    kind: kube
+    params:
+      namespace: access-prober
+      expectUser: bot-access-prober
+- name: teleport-prod
+  kind: teleport
+  teleport:
+    proxyServer: teleport.giantswarm.io:443
+    join:
+      method: kubernetes
+      token: bot-access-prober-gazelle-cicdprod
+      audience: teleport.giantswarm.io
+    credentialTTL: 20m
+    renewalInterval: 5m
+  targets:
+  # Its ref defaults to its name, which the next target also refers to: the
+  # driver gets one --target eks.
+  - name: eks
+    kind: kube
+  - name: eks-again
+    ref: eks
+    kind: kube
