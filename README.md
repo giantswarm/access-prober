@@ -26,6 +26,7 @@ The proxy requires a random bearer token, generated at each start and handed to 
 - The identity the check runs as needs `create`, `get`, `update` and `delete` on ConfigMaps in that namespace.
 - `params.expectUser` optionally pins the username the target must report for that identity. A passing probe's message is `ok as <username>`, the user the API saw; put that value in `params.expectUser`.
 - The check's requests carry the user agent `access-prober/kube-api`, so they can be told apart in the target's audit log.
+- The config's optional top-level `instance` (lowercase letters, digits and dashes) names this prober installation. It is part of the probe object's name, which keeps one installation's objects apart from another's on the same target. Without it, two probers on one target overwrite each other's ConfigMap.
 
 ## Targets and their `ref`
 

@@ -819,3 +819,38 @@ func TestEmptyBackendStateIsUnknown(t *testing.T) {
 		}
 	})
 }
+
+func TestProbeIDCarriesInstance(t *testing.T) {
+	for _, tc := range []struct{ instance, want string }{
+		{"gazelle-cicdprod", "gazelle-cicdprod/b/t/c"},
+		{"", "b/t/c"},
+	} {
+		t.Run("instance="+tc.instance, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b := kubeInfo()
+				var got check.Input
+				c := fakeCheck{name: "c", kind: "kube", run: func(_ context.Context, in check.Input) check.Result {
+					got = in
+					return check.Pass("ok")
+				}}
+				sink, r := newRunner(b, c)
+				r.Instance = tc.instance
+				ctx, cancel := context.WithCancel(t.Context())
+				done := make(chan error, 1)
+				go func() { done <- r.Run(ctx) }()
+				time.Sleep(time.Second)
+				cancel()
+				synctest.Wait()
+				if err := <-done; err != nil {
+					t.Fatalf("Run returned %v", err)
+				}
+				if got.ProbeID != tc.want {
+					t.Fatalf("ProbeID = %q, want %q", got.ProbeID, tc.want)
+				}
+				if len(sink.results("b/t/c")) == 0 {
+					t.Fatal("sink did not record the probe under b/t/c")
+				}
+			})
+		})
+	}
+}
