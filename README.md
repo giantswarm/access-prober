@@ -11,6 +11,9 @@ make test              # unit tests
 make test-integration  # tests that need a Kubernetes API (envtest), including the end-to-end loop
 make demo              # kind cluster + driver-direct + prober; needs kind, kubectl and Docker
 make demo-teleport     # driver-teleport + prober against the test Teleport cluster; see below
+make build             # the prober, from the repository root, as ./access-prober
+make build-binaries    # the prober and both drivers into bin/
+make test-driver-teleport  # the Teleport driver's tests only
 make lint              # buf lint on the driver contract, then golangci-lint, including the import rule below
 ```
 
@@ -116,4 +119,4 @@ The contract a driver implements is `proto/accessprober/driver/v1/driver.proto`;
 
 ## Rule: the core imports no backend code
 
-`cmd/prober` and everything under `internal/` must not import anything under `drivers/` or any backend library. The `depguard` rule in `.golangci.yaml` enforces this, and also forbids `k8s.io/client-go/tools/clientcmd` in the core: targets are reached through a driver, never by loading a kubeconfig.
+The prober's `main.go` in the repository root and everything under `internal/` must not import anything under `drivers/` or any backend library. The `depguard` rule in `.golangci.yaml` enforces this, and also forbids `k8s.io/client-go/tools/clientcmd` in the core: targets are reached through a driver, never by loading a kubeconfig.

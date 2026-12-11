@@ -31,7 +31,9 @@ linters:
         core:
           files:
             - "**/internal/**"
-            - "**/cmd/prober/**"
+            - "**/main.go"
+            - "!**/cmd/**"
+            - "!**/drivers/**"
           deny:
             - pkg: github.com/giantswarm/access-prober/drivers
               desc: the core must not import backend code
