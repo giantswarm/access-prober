@@ -79,6 +79,7 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger, ready chan<- 
 	}
 
 	r := &runner.Runner{
+		Instance: cfg.Instance,
 		Interval: cfg.Interval,
 		Timeout:  cfg.Timeout,
 		Backends: backends,

@@ -11,6 +11,9 @@ make test              # unit tests
 make test-integration  # tests that need a Kubernetes API (envtest), including the end-to-end loop
 make demo              # kind cluster + driver-direct + prober; needs kind, kubectl and Docker
 make demo-teleport     # driver-teleport + prober against the test Teleport cluster; see below
+make build             # the prober, from the repository root, as ./access-prober
+make build-binaries    # the prober and both drivers into bin/
+make test-driver-teleport  # the Teleport driver's tests only
 make lint              # buf lint on the driver contract, then golangci-lint, including the import rule below
 ```
 
@@ -26,6 +29,7 @@ The proxy requires a random bearer token, generated at each start and handed to 
 - The identity the check runs as needs `create`, `get`, `update` and `delete` on ConfigMaps in that namespace.
 - `params.expectUser` optionally pins the username the target must report for that identity. A passing probe's message is `ok as <username>`, the user the API saw; put that value in `params.expectUser`.
 - The check's requests carry the user agent `access-prober/kube-api`, so they can be told apart in the target's audit log.
+- The config's optional top-level `instance` (lowercase letters, digits and dashes) names this prober installation. It is hashed into the probe object's name (`probe-<10 hex>`), so it is not visible in the name, but it keeps one installation's objects apart from another's on the same target. Without it, two probers that use the same backend and target names on one target overwrite each other's ConfigMap.
 
 ## Targets and their `ref`
 
@@ -115,4 +119,4 @@ The contract a driver implements is `proto/accessprober/driver/v1/driver.proto`;
 
 ## Rule: the core imports no backend code
 
-`cmd/prober` and everything under `internal/` must not import anything under `drivers/` or any backend library. The `depguard` rule in `.golangci.yaml` enforces this, and also forbids `k8s.io/client-go/tools/clientcmd` in the core: targets are reached through a driver, never by loading a kubeconfig.
+Everything in the repository root (the prober's `main` package) and under `internal/` must not import anything under `drivers/` or any backend library. The `depguard` rule in `.golangci.yaml` enforces this, and also forbids `k8s.io/client-go/tools/clientcmd` in the core: targets are reached through a driver, never by loading a kubeconfig.

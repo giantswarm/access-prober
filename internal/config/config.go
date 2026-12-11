@@ -23,6 +23,7 @@ var nameRE = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 
 // Config is the validated prober configuration.
 type Config struct {
+	Instance      string // names this prober installation; empty when unset
 	Interval      time.Duration
 	Timeout       time.Duration
 	ListenAddress string
@@ -51,6 +52,7 @@ type Target struct {
 }
 
 type file struct {
+	Instance      string        `json:"instance"`
 	Interval      string        `json:"interval"`
 	Timeout       string        `json:"timeout"`
 	ListenAddress string        `json:"listenAddress"`
@@ -119,6 +121,12 @@ func Parse(data []byte) (Config, error) {
 	}
 	if f.ListenAddress != "" {
 		cfg.ListenAddress = f.ListenAddress
+	}
+	if f.Instance != "" {
+		if !nameRE.MatchString(f.Instance) {
+			errs = append(errs, fmt.Errorf("instance %q must match %s", f.Instance, nameRE))
+		}
+		cfg.Instance = f.Instance
 	}
 
 	if cfg.Interval <= 0 {

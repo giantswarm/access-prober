@@ -1,0 +1,63 @@
+# Repo-specific CircleCI jobs. The dynamic-config setup workflow in
+# .circleci/config.yml deep-merges this file into the generated
+# .circleci/workflows.yml at pipeline runtime (yq `*+`: maps merge, job lists
+# append). devctl never touches this file.
+#
+# Generated job names referenced in `requires` below: go-build, pin-version.
+#
+# What this file carries beyond the golden pipeline: the image of the Teleport
+# driver. The module builds two binaries, the prober (the generated go-build
+# and image jobs) and driver-teleport, which the generated pipeline knows
+# nothing about. The driver image is built on the tbot image, so it needs its
+# own Dockerfile (drivers/teleport/Dockerfile) and its own push jobs. The
+# generated execute-chart-tests job waits for the branch push of this image
+# through .circleci/config.custom.yml.
+version: 2.1
+workflows:
+  build:
+    jobs:
+    # The orb's go-build once more, for the module's second binary. It runs
+    # after the generated go-build: both persist .platforms, and CircleCI
+    # refuses a workspace that two concurrent jobs wrote the same path into.
+    - architect/go-build:
+        context: architect
+        name: go-build-driver-teleport
+        binary: driver-teleport
+        path: ./cmd/driver-teleport
+        test_target: test-driver-teleport
+        requires:
+        - go-build
+        filters:
+          tags:
+            only: /^v.*/
+    - architect/push-to-registries:
+        context: architect
+        name: push-driver-teleport-to-registries
+        dockerfile: ./drivers/teleport/Dockerfile
+        image: giantswarm/access-prober-driver-teleport
+        platforms: linux/amd64
+        persist-build-version: false
+        requires:
+        - pin-version
+        - go-build-driver-teleport
+        filters:
+          branches:
+            ignore:
+            - main
+            - /^release-v?[0-9]+(\.[0-9]+)?\.x$/
+    # No platforms here: the job takes them from .platforms, as the generated
+    # release job for the prober image does.
+    - architect/push-to-registries:
+        context: architect
+        name: push-driver-teleport-to-registries-release
+        dockerfile: ./drivers/teleport/Dockerfile
+        image: giantswarm/access-prober-driver-teleport
+        persist-build-version: false
+        requires:
+        - pin-version
+        - go-build-driver-teleport
+        filters:
+          tags:
+            only: /^v.*/
+          branches:
+            ignore: /.*/

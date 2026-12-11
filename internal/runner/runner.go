@@ -31,6 +31,10 @@ type Sink interface {
 
 // Runner runs probes against backends.
 type Runner struct {
+	// Instance, when set, prefixes the ProbeID the checks receive so two
+	// installations probing one target do not share objects. It does not
+	// change probe.Probe.ID(), metric labels or logs.
+	Instance string
 	Interval time.Duration
 	Timeout  time.Duration
 	Backends map[string]Backend // by backend name
@@ -283,5 +287,9 @@ func (r *Runner) safeRun(ctx context.Context, p probe.Probe, b Backend) (res che
 			res = check.Fail("panic: %v", v)
 		}
 	}()
-	return p.Check.Run(ctx, check.Input{ProbeID: p.ID(), Backend: b, Target: p.Target})
+	id := p.ID()
+	if r.Instance != "" {
+		id = r.Instance + "/" + id
+	}
+	return p.Check.Run(ctx, check.Input{ProbeID: id, Backend: b, Target: p.Target})
 }
