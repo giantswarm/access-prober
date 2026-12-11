@@ -1,4 +1,4 @@
-FROM gsoci.azurecr.io/giantswarm/tbot-distroless:18.11.13
+FROM gsoci.azurecr.io/giantswarm/tbot-distroless:18.11.15
 ARG TARGETOS
 ARG TARGETARCH
 COPY driver-teleport-${TARGETOS}-${TARGETARCH} /usr/local/bin/driver-teleport
