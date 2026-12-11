@@ -64,7 +64,7 @@
       }
     ]
   },
-  "description": "Access prober: results of the checks that prove access to each backend works, as forwarded to Grafana Cloud",
+  "description": "Teleport Access Prober: results of the checks that prove access to each backend works, as forwarded to Grafana Cloud",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 2,
@@ -781,7 +781,7 @@
     ]
   },
   "timezone": "utc",
-  "title": "Access prober",
+  "title": "Teleport Access Prober",
   "uid": "access-prober",
   "version": 1
 }
