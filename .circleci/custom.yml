@@ -4,13 +4,16 @@
 # append). devctl never touches this file.
 #
 # Generated job names referenced in `requires` below: go-build, pin-version.
+# The chart release (push-chart-release) waits for the driver's release push,
+# so that push must not depend on the China mirror: it sets split-china-push
+# and a separate sync-china-registry-driver-teleport job mirrors the image.
 #
 # What this file carries beyond the golden pipeline: the image of the Teleport
 # driver. The module builds two binaries, the prober (the generated go-build
 # and image jobs) and driver-teleport, which the generated pipeline knows
 # nothing about. The driver image is built on the tbot image, so it needs its
-# own Dockerfile (drivers/teleport/Dockerfile) and its own push jobs. The
-# generated execute-chart-tests job waits for the branch push of this image
+# own Dockerfile (drivers/teleport/Dockerfile), its own push jobs and its own
+# Aliyun mirror job. The generated execute-chart-tests job waits for the branch push of this image
 # through .circleci/config.custom.yml.
 version: 2.1
 workflows:
@@ -47,15 +50,35 @@ workflows:
             - /^release-v?[0-9]+(\.[0-9]+)?\.x$/
     # No platforms here: the job takes them from .platforms, as the generated
     # release job for the prober image does.
+    # split-china-push keeps the Aliyun mirror out of this push. One push to
+    # every registry timed out on the mirror and, because the chart release
+    # waits for this job, held the chart back. The mirror is copied by
+    # sync-china-registry-driver-teleport below.
     - architect/push-to-registries:
         context: architect
         name: push-driver-teleport-to-registries-release
         dockerfile: ./drivers/teleport/Dockerfile
         image: giantswarm/access-prober-driver-teleport
         persist-build-version: false
+        split-china-push: true
         requires:
         - pin-version
         - go-build-driver-teleport
+        filters:
+          tags:
+            only: /^v.*/
+          branches:
+            ignore: /.*/
+    # Mirror the driver image to Aliyun from the in-China runner, as the
+    # generated sync-china-registry job does for the prober image. Nothing
+    # requires this job, so a slow or failed mirror does not hold back the
+    # chart release.
+    - architect/sync-china-registry:
+        context: architect
+        name: sync-china-registry-driver-teleport
+        image: giantswarm/access-prober-driver-teleport
+        requires:
+        - push-driver-teleport-to-registries-release
         filters:
           tags:
             only: /^v.*/
