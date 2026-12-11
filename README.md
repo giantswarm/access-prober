@@ -4,6 +4,8 @@ access-prober runs backend-neutral access checks against Kubernetes targets and 
 
 The design document is `access-e2e-testing-planning/2026-11-25-access-e2e-testing-design.md` (in the planning repository, next to this one).
 
+To deploy it on a cluster with its Helm chart, see [docs/deployment.md](docs/deployment.md). To work on it, including the chart and the images, see [docs/development.md](docs/development.md).
+
 ## Develop
 
 ```
@@ -29,7 +31,7 @@ The proxy requires a random bearer token, generated at each start and handed to 
 - The identity the check runs as needs `create`, `get`, `update` and `delete` on ConfigMaps in that namespace.
 - `params.expectUser` optionally pins the username the target must report for that identity. A passing probe's message is `ok as <username>`, the user the API saw; put that value in `params.expectUser`.
 - The check's requests carry the user agent `access-prober/kube-api`, so they can be told apart in the target's audit log.
-- The config's optional top-level `instance` (lowercase letters, digits and dashes) names this prober installation. It is hashed into the probe object's name (`probe-<10 hex>`), so it is not visible in the name, but it keeps one installation's objects apart from another's on the same target. Without it, two probers that use the same backend and target names on one target overwrite each other's ConfigMap.
+- The config's optional top-level `instance` keeps the objects of two prober installations on one target apart; see [`instance`](docs/deployment.md#instance).
 
 ## Targets and their `ref`
 

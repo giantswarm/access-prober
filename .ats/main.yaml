@@ -12,3 +12,7 @@
 # --upgrade-tests-app-file, which a new repository has not got.
 app-tests-deploy-namespace: default
 skip-steps: [functional, upgrade]
+# The chart has required values (`instance`, `backends`) without defaults; the
+# install takes them from the CI values, which configure one Teleport backend
+# that cannot join from kind (see tests/ats/test_smoke.py).
+app-tests-app-config-file: helm/access-prober/ci/ci-values.yaml

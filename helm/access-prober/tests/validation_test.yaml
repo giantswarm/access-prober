@@ -1,0 +1,149 @@
+suite: validation
+templates:
+- deployment.yaml
+- configmap.yaml
+values:
+- ../ci/ci-values.yaml
+tests:
+- it: renders with the CI values
+  template: deployment.yaml
+  asserts:
+  - notFailedTemplate: {}
+
+- it: fails without an instance
+  template: deployment.yaml
+  set:
+    instance: ""
+  asserts:
+  - failedTemplate:
+      errorPattern: ^instance is required
+
+- it: fails without a backend
+  template: deployment.yaml
+  set:
+    backends: []
+  asserts:
+  - failedTemplate:
+      errorPattern: ^backends is required
+
+- it: fails on a backend kind other than teleport
+  template: deployment.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: phemera
+      teleport:
+        proxyServer: test.teleport.giantswarm.io:443
+        join:
+          method: kubernetes
+          token: bot-access-prober-gazelle-cicdprod
+          audience: test.teleport.giantswarm.io
+      targets:
+      - name: eks
+        kind: kube
+  asserts:
+  - failedTemplate:
+      errorPattern: backends\[0\]\.kind "phemera" is not supported
+
+- it: fails on a backend without a kube target
+  template: deployment.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: test.teleport.giantswarm.io:443
+        join:
+          method: kubernetes
+          token: bot-access-prober-gazelle-cicdprod
+          audience: test.teleport.giantswarm.io
+      targets: []
+  asserts:
+  - failedTemplate:
+      errorPattern: backends\[0\]\.targets needs at least one target of kind kube
+
+- it: rejects an unknown top-level key
+  template: deployment.yaml
+  set:
+    backend: []
+  asserts:
+  - failedTemplate:
+      errorPattern: additional properties 'backend' not allowed
+
+- it: rejects a join method other than kubernetes
+  template: deployment.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: test.teleport.giantswarm.io:443
+        join:
+          method: iam
+          token: bot-access-prober-gazelle-cicdprod
+          audience: test.teleport.giantswarm.io
+      targets:
+      - name: eks
+        kind: kube
+  asserts:
+  - failedTemplate:
+      errorPattern: /backends/0/teleport/join/method
+
+- it: rejects a kubernetes join without an audience
+  template: deployment.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: test.teleport.giantswarm.io:443
+        join:
+          method: kubernetes
+          token: bot-access-prober-gazelle-cicdprod
+      targets:
+      - name: eks
+        kind: kube
+  asserts:
+  - failedTemplate:
+      errorPattern: missing property 'audience'
+
+- it: rejects an unknown key in a backend
+  template: deployment.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: teleport
+      driver:
+        address: 10.0.0.1:9090
+      teleport:
+        proxyServer: test.teleport.giantswarm.io:443
+        join:
+          method: kubernetes
+          token: bot-access-prober-gazelle-cicdprod
+          audience: test.teleport.giantswarm.io
+      targets:
+      - name: eks
+        kind: kube
+  asserts:
+  - failedTemplate:
+      errorPattern: additional properties 'driver' not allowed
+
+- it: accepts free-form string params on a target
+  template: deployment.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: test.teleport.giantswarm.io:443
+        join:
+          method: kubernetes
+          token: bot-access-prober-gazelle-cicdprod
+          audience: test.teleport.giantswarm.io
+      targets:
+      - name: eks
+        kind: kube
+        params:
+          anything: goes
+  asserts:
+  - notFailedTemplate: {}

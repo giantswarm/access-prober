@@ -5,8 +5,64 @@
 #
 #   https://docs.giantswarm.io/tutorials/fleet-management/app-platform/app-configuration/#basic-values-merging-example
 #
+# docs/deployment.md in the repository explains the values and what the
+# Teleport side needs.
+
 image:
+  # -- The prober's image, below `registry.domain`.
   name: "giantswarm/access-prober"
+  # -- The prober's image tag. Empty is the chart's appVersion.
   tag: ""
 registry:
+  # -- The registry of both images.
   domain: gsoci.azurecr.io
+
+# -- Required. Names this installation, normally after the host cluster (for
+# example `gazelle-cicdprod`). The prober hashes it into the names of the objects
+# it writes on a target, so two installations probing one target do not overwrite
+# each other's. Lowercase letters, digits and dashes.
+instance: ""
+# -- How often each probe runs, a Go duration.
+interval: 30s
+# -- How long one probe may take, a Go duration shorter than `interval`.
+timeout: 20s
+
+# @schema item: object; itemRequired: [name, kind, targets]
+# @schema itemProperties: {name: {type: string, description: "The backend's name in the prober config, a metric label: lowercase letters, digits and dashes.", pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"}, kind: {type: string, description: "The kind of driver: teleport is the only one."}, teleport: {type: object, description: "The Teleport driver's settings.", required: [proxyServer, join], properties: {proxyServer: {type: string, description: "host:port of the Teleport proxy.", pattern: "^[^:]+:[0-9]+$"}, join: {type: object, description: "How tbot joins the Teleport cluster.", required: [method, token, audience], properties: {method: {type: string, description: "The join method: kubernetes, with the pod's ServiceAccount token, is the only one.", enum: [kubernetes]}, token: {type: string, description: "The name of the Teleport join token (not a secret)."}, audience: {type: string, description: "The audience of the ServiceAccount token: the Teleport cluster's name."}}}, credentialTTL: {type: string, description: "TTL of the credentials tbot requests, a Go duration. Default 20m."}, renewalInterval: {type: string, description: "How often tbot renews them, a Go duration shorter than credentialTTL. Default 5m."}}}, targets: {type: array, description: "The prober's targets for this backend, copied unchanged into its config.", items: {type: object, required: [name, kind], properties: {name: {type: string}, ref: {type: string}, kind: {type: string}, source: {type: string}, clientKind: {type: string}, clientVersion: {type: string}, params: {type: object, additionalProperties: {type: string}}}}}}
+# -- Required, at least one. The backends the prober checks through. Each gets a
+# driver sidecar of its `kind`, `teleport` being the only one; see
+# docs/deployment.md for an example item.
+backends: []
+
+drivers:
+  teleport:
+    image:
+      # -- The Teleport driver's image, below `registry.domain`. It contains tbot.
+      name: giantswarm/access-prober-driver-teleport
+      # -- The Teleport driver's image tag. Empty is the chart's appVersion.
+      tag: ""
+    # -- Requests and limits of each Teleport driver sidecar, tbot included.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 192Mi
+      limits:
+        cpu: 250m
+        memory: 384Mi
+
+# -- Requests and limits of the prober container.
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    cpu: 100m
+    memory: 64Mi
+
+monitoring:
+  # -- Render a PodMonitor for the metrics port, when the cluster has the
+  # monitoring.coreos.com/v1 API.
+  enabled: true
+  # -- The `observability.giantswarm.io/tenant` label of the PodMonitor. The
+  # Grafana Cloud path reads the series of the default tenant, `giantswarm`.
+  tenant: giantswarm
