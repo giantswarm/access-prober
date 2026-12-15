@@ -4,16 +4,16 @@ backends:
 - name: teleport-test
   kind: teleport
   teleport:
-    proxyServer: test.teleport.giantswarm.io:443
+    proxyServer: teleport.example.com:443
     join:
       method: kubernetes
-      token: bot-access-prober-gazelle-cicdprod
-      audience: test.teleport.giantswarm.io
+      token: bot-access-prober-cluster-a
+      audience: teleport.example.com
     credentialTTL: 20m
     renewalInterval: 5m
   targets:
   - name: eks
-    ref: test.teleport.giantswarm.io
+    ref: teleport.example.com
     kind: kube
     params:
       namespace: access-prober
@@ -21,11 +21,11 @@ backends:
 - name: teleport-prod
   kind: teleport
   teleport:
-    proxyServer: teleport.giantswarm.io:443
+    proxyServer: teleport-b.example.com:443
     join:
       method: kubernetes
-      token: bot-access-prober-gazelle-cicdprod
-      audience: teleport.giantswarm.io
+      token: bot-access-prober-cluster-a
+      audience: teleport-b.example.com
     credentialTTL: 20m
     renewalInterval: 5m
   targets:

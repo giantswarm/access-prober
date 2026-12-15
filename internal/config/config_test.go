@@ -146,8 +146,8 @@ func TestLoadReadsFile(t *testing.T) {
 
 func TestParseInstance(t *testing.T) {
 	base := "backends:\n  - name: b\n    driver: {address: \"127.0.0.1:9090\"}\n"
-	cfg, err := config.Parse([]byte("instance: gazelle-cicdprod\n" + base))
-	if err != nil || cfg.Instance != "gazelle-cicdprod" {
+	cfg, err := config.Parse([]byte("instance: cluster-a\n" + base))
+	if err != nil || cfg.Instance != "cluster-a" {
 		t.Fatalf("got %q, %v", cfg.Instance, err)
 	}
 	if cfg, err := config.Parse([]byte(base)); err != nil || cfg.Instance != "" {

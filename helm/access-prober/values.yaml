@@ -19,7 +19,7 @@ registry:
 
 # @schema pattern: ^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
 # -- Required. Names this installation, normally after the host cluster (for
-# example `gazelle-cicdprod`). The prober hashes it into the names of the objects
+# example `cluster-a`). The prober hashes it into the names of the objects
 # it writes on a target, so two installations probing one target do not overwrite
 # each other's. Lowercase letters, digits and dashes.
 instance: ""
@@ -64,6 +64,6 @@ monitoring:
   # -- Render a PodMonitor for the metrics port, when the cluster has the
   # monitoring.coreos.com/v1 API.
   enabled: true
-  # -- The `observability.giantswarm.io/tenant` label of the PodMonitor. The
-  # Grafana Cloud path reads the series of the default tenant, `giantswarm`.
+  # -- The `observability.giantswarm.io/tenant` label of the PodMonitor. On
+  # Giant Swarm clusters it selects the tenant the series are stored in.
   tenant: giantswarm

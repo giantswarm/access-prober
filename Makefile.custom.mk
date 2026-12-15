@@ -25,5 +25,5 @@ lint-proto: ## Lints the driver contract with buf.
 demo: ## Runs a kind cluster with driver-direct and the prober.
 	hack/demo/run.sh
 
-demo-teleport: ## Runs driver-teleport and the prober against the test Teleport cluster.
+demo-teleport: ## Runs driver-teleport and the prober against a Teleport cluster (see the README).
 	hack/teleport-dev/run.sh

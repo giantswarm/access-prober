@@ -35,7 +35,7 @@ tests:
       - matchPattern: "*"
   - equal:
       path: spec.egress[1].toFQDNs[0].matchName
-      value: test.teleport.giantswarm.io
+      value: teleport.example.com
   - equal:
       path: spec.egress[1].toPorts[0].ports
       value:
@@ -62,7 +62,7 @@ tests:
   asserts:
   - equal:
       path: spec.egress[2].toFQDNs[0].matchName
-      value: teleport.giantswarm.io
+      value: teleport-b.example.com
 
 - it: is absent unless enabled
   capabilities:

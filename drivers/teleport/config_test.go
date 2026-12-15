@@ -12,14 +12,14 @@ import (
 
 func validConfig() teleport.Config {
 	return teleport.Config{
-		ProxyServer:     "test.teleport.giantswarm.io:443",
+		ProxyServer:     "teleport.example.com:443",
 		JoinMethod:      "bound_keypair",
 		JoinToken:       "access-prober-dev",
 		StateDir:        "/state",
 		DiagAddr:        "127.0.0.1:9092",
 		CredentialTTL:   20 * time.Minute,
 		RenewalInterval: 5 * time.Minute,
-		Targets:         []string{"test.teleport.giantswarm.io", "other"},
+		Targets:         []string{"teleport.example.com", "other"},
 	}
 }
 
@@ -30,7 +30,7 @@ func TestRenderTbotConfig(t *testing.T) {
 	}
 	const want = `
 version: v2
-proxy_server: test.teleport.giantswarm.io:443
+proxy_server: teleport.example.com:443
 onboarding:
   join_method: bound_keypair
   token: access-prober-dev
@@ -44,7 +44,7 @@ outputs:
   - type: kubernetes/v2
     name: kube-0
     destination: {type: directory, path: /state/kube/0}
-    selectors: [{name: test.teleport.giantswarm.io}]
+    selectors: [{name: teleport.example.com}]
   - type: kubernetes/v2
     name: kube-1
     destination: {type: directory, path: /state/kube/1}
