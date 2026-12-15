@@ -78,7 +78,7 @@
       }
     ]
   },
-  "description": "Teleport Access Prober: results of the checks that prove access to each backend works, as forwarded to Grafana Cloud",
+  "description": "Teleport Access Prober: results of the checks that prove access to each backend works",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 2,
@@ -464,7 +464,7 @@
       "id": 14,
       "type": "stat",
       "title": "Oldest result",
-      "description": "Age of the oldest check result as seen in Grafana Cloud. Keeps counting when results stop arriving. Red above 300 s; \"no data\" means no result in the selected time range.",
+      "description": "Age of the oldest check result as seen in this data source. Keeps counting when results stop arriving. Red above 300 s; \"no data\" means no result in the selected time range.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -555,7 +555,7 @@
       "id": 1,
       "type": "state-timeline",
       "title": "Check status",
-      "description": "One row per backend, target, client version and check, followed by the installation and cluster the prober runs on. skipped means the prober's own driver did not answer, so the prober could not tell; it is yellow, never green. unsupported means the backend lacks a capability the check needs. The reason for a fail is not sent to Grafana Cloud: read the prober's log on the prober's cluster.",
+      "description": "One row per backend, target, client version and check, followed by the installation and cluster the prober runs on. skipped means the prober's own driver did not answer, so the prober could not tell; it is yellow, never green. unsupported means the backend lacks a capability the check needs. The reason for a fail is not in the metrics: read the prober's log on the prober's cluster.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1050,7 +1050,7 @@
       "id": 7,
       "type": "stat",
       "title": "Result age",
-      "description": "Age of each check's last result as seen in Grafana Cloud. The result passes through a rule evaluation and a remote write and the prober runs each check once a minute, so up to about 90 s is normal. Keeps counting when results stop arriving. Red above 300 s; \"no data\" means no result in the selected time range.",
+      "description": "Age of each check's last result as seen in this data source. A result arrives only after a scrape, a rule evaluation and any forwarding between Prometheus servers, so up to about 90 s can be normal. Keeps counting when results stop arriving. Red above 300 s; \"no data\" means no result in the selected time range.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1129,7 +1129,6 @@
   "refresh": "1m",
   "schemaVersion": 42,
   "tags": [
-    "giantswarm",
     "monitoring",
     "teleport"
   ],
