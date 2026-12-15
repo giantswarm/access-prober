@@ -57,8 +57,14 @@ git, so a change made there must be exported back into
 `grafana/access-prober-dashboard.json`, or it is lost the next time the file is
 imported.
 
-Two things to keep when editing:
+Three things to keep when editing:
 
+- "Check status" and "Backend session" pick one state per row with a chain of
+  `or`, worst first. The recorded series drop `pod`, so while the prober's pod
+  is replaced two statuses can be 1 at once for about a minute: the old pod's
+  last one and the new pod's first. Adding the states up instead shows that
+  minute as a number with no value mapping, such as `5` for `pass` plus
+  `skipped`.
 - The state timelines use the colour mode "Single color" (`fixed`), and the
   value mappings give each state its text and colour. With the colour mode
   "From thresholds" and "Merge equal consecutive values" on, Grafana ignores the
