@@ -71,11 +71,11 @@ tests:
       - --tbot-diag-address
       - 127.0.0.1:9092
       - --proxy-server
-      - test.teleport.giantswarm.io:443
+      - teleport.example.com:443
       - --join-method
       - kubernetes
       - --join-token
-      - bot-access-prober-gazelle-cicdprod
+      - bot-access-prober-cluster-a
       - --credential-ttl
       - 20m
       - --renewal-interval
@@ -85,7 +85,7 @@ tests:
       - --state-dir
       - /var/lib/access-prober/state
       - --target
-      - test.teleport.giantswarm.io
+      - teleport.example.com
   - notExists:
       path: spec.template.spec.containers[1].ports
   - notExists:
@@ -105,7 +105,7 @@ tests:
           - serviceAccountToken:
               path: join-sa-token
               expirationSeconds: 600
-              audience: test.teleport.giantswarm.io
+              audience: teleport.example.com
   - contains:
       path: spec.template.spec.volumes
       content:
@@ -148,11 +148,11 @@ tests:
       - --tbot-diag-address
       - 127.0.0.1:9102
       - --proxy-server
-      - teleport.giantswarm.io:443
+      - teleport-b.example.com:443
       - --join-method
       - kubernetes
       - --join-token
-      - bot-access-prober-gazelle-cicdprod
+      - bot-access-prober-cluster-a
       - --credential-ttl
       - 20m
       - --renewal-interval
@@ -172,7 +172,7 @@ tests:
           - serviceAccountToken:
               path: join-sa-token
               expirationSeconds: 600
-              audience: teleport.giantswarm.io
+              audience: teleport-b.example.com
   - contains:
       path: spec.template.spec.volumes
       content:

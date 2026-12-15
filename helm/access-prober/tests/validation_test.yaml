@@ -33,11 +33,11 @@ tests:
     - name: teleport-test
       kind: phemera
       teleport:
-        proxyServer: test.teleport.giantswarm.io:443
+        proxyServer: teleport.example.com:443
         join:
           method: kubernetes
-          token: bot-access-prober-gazelle-cicdprod
-          audience: test.teleport.giantswarm.io
+          token: bot-access-prober-cluster-a
+          audience: teleport.example.com
       targets:
       - name: eks
         kind: kube
@@ -52,11 +52,11 @@ tests:
     - name: teleport-test
       kind: teleport
       teleport:
-        proxyServer: test.teleport.giantswarm.io:443
+        proxyServer: teleport.example.com:443
         join:
           method: kubernetes
-          token: bot-access-prober-gazelle-cicdprod
-          audience: test.teleport.giantswarm.io
+          token: bot-access-prober-cluster-a
+          audience: teleport.example.com
       targets: []
   asserts:
   - failedTemplate:
@@ -77,11 +77,11 @@ tests:
     - name: teleport-test
       kind: teleport
       teleport:
-        proxyServer: test.teleport.giantswarm.io:443
+        proxyServer: teleport.example.com:443
         join:
           method: iam
-          token: bot-access-prober-gazelle-cicdprod
-          audience: test.teleport.giantswarm.io
+          token: bot-access-prober-cluster-a
+          audience: teleport.example.com
       targets:
       - name: eks
         kind: kube
@@ -96,10 +96,10 @@ tests:
     - name: teleport-test
       kind: teleport
       teleport:
-        proxyServer: test.teleport.giantswarm.io:443
+        proxyServer: teleport.example.com:443
         join:
           method: kubernetes
-          token: bot-access-prober-gazelle-cicdprod
+          token: bot-access-prober-cluster-a
       targets:
       - name: eks
         kind: kube
@@ -116,11 +116,11 @@ tests:
       driver:
         address: 10.0.0.1:9090
       teleport:
-        proxyServer: test.teleport.giantswarm.io:443
+        proxyServer: teleport.example.com:443
         join:
           method: kubernetes
-          token: bot-access-prober-gazelle-cicdprod
-          audience: test.teleport.giantswarm.io
+          token: bot-access-prober-cluster-a
+          audience: teleport.example.com
       targets:
       - name: eks
         kind: kube
@@ -135,11 +135,11 @@ tests:
     - name: teleport-test
       kind: teleport
       teleport:
-        proxyServer: test.teleport.giantswarm.io:443
+        proxyServer: teleport.example.com:443
         join:
           method: kubernetes
-          token: bot-access-prober-gazelle-cicdprod
-          audience: test.teleport.giantswarm.io
+          token: bot-access-prober-cluster-a
+          audience: teleport.example.com
       targets:
       - name: eks
         kind: kube
@@ -151,7 +151,7 @@ tests:
 - it: rejects an instance the prober refuses
   template: deployment.yaml
   set:
-    instance: Gazelle_CICD
+    instance: Cluster_A
   asserts:
   - failedTemplate:
       errorPattern: "at '/instance': .*pattern"
@@ -163,11 +163,11 @@ tests:
     - name: teleport-test
       kind: teleport
       teleport:
-        proxyServer: "test.teleport.giantswarm.io:443"
+        proxyServer: "teleport.example.com:443"
         join:
           method: kubernetes
           token: ""
-          audience: "test.teleport.giantswarm.io"
+          audience: "teleport.example.com"
       targets:
       - name: eks
         kind: kube
@@ -182,10 +182,10 @@ tests:
     - name: teleport-test
       kind: teleport
       teleport:
-        proxyServer: "test.teleport.giantswarm.io:443"
+        proxyServer: "teleport.example.com:443"
         join:
           method: kubernetes
-          token: "bot-access-prober-gazelle-cicdprod"
+          token: "bot-access-prober-cluster-a"
           audience: ""
       targets:
       - name: eks
@@ -201,11 +201,11 @@ tests:
     - name: Teleport_Test
       kind: teleport
       teleport:
-        proxyServer: "test.teleport.giantswarm.io:443"
+        proxyServer: "teleport.example.com:443"
         join:
           method: kubernetes
-          token: "bot-access-prober-gazelle-cicdprod"
-          audience: "test.teleport.giantswarm.io"
+          token: "bot-access-prober-cluster-a"
+          audience: "teleport.example.com"
       targets:
       - name: eks
         kind: kube
@@ -220,11 +220,11 @@ tests:
     - name: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
       kind: teleport
       teleport:
-        proxyServer: "test.teleport.giantswarm.io:443"
+        proxyServer: "teleport.example.com:443"
         join:
           method: kubernetes
-          token: "bot-access-prober-gazelle-cicdprod"
-          audience: "test.teleport.giantswarm.io"
+          token: "bot-access-prober-cluster-a"
+          audience: "teleport.example.com"
       targets:
       - name: eks
         kind: kube
@@ -238,11 +238,11 @@ tests:
     - name: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
       kind: teleport
       teleport:
-        proxyServer: "test.teleport.giantswarm.io:443"
+        proxyServer: "teleport.example.com:443"
         join:
           method: kubernetes
-          token: "bot-access-prober-gazelle-cicdprod"
-          audience: "test.teleport.giantswarm.io"
+          token: "bot-access-prober-cluster-a"
+          audience: "teleport.example.com"
       targets:
       - name: eks
         kind: kube
@@ -257,11 +257,11 @@ tests:
     - name: teleport-test
       kind: teleport
       teleport:
-        proxyServer: "test.teleport.giantswarm.io:443"
+        proxyServer: "teleport.example.com:443"
         join:
           method: kubernetes
-          token: "bot-access-prober-gazelle-cicdprod"
-          audience: "test.teleport.giantswarm.io"
+          token: "bot-access-prober-cluster-a"
+          audience: "teleport.example.com"
       targets:
       - name: EKS
         kind: kube
@@ -276,11 +276,11 @@ tests:
     - name: teleport-test
       kind: teleport
       teleport:
-        proxyServer: "test.teleport.giantswarm.io:443"
+        proxyServer: "teleport.example.com:443"
         join:
           method: kubernetes
-          token: "bot-access-prober-gazelle-cicdprod"
-          audience: "test.teleport.giantswarm.io"
+          token: "bot-access-prober-cluster-a"
+          audience: "teleport.example.com"
       targets:
       - name: eks
         kind: vm
@@ -295,11 +295,11 @@ tests:
     - name: teleport-test
       kind: teleport
       teleport:
-        proxyServer: "test.teleport.giantswarm.io:443"
+        proxyServer: "teleport.example.com:443"
         join:
           method: kubernetes
-          token: "bot-access-prober-gazelle-cicdprod"
-          audience: "test.teleport.giantswarm.io"
+          token: "bot-access-prober-cluster-a"
+          audience: "teleport.example.com"
       targets:
       - name: eks
         kind: kube
@@ -318,8 +318,8 @@ tests:
         proxyServer: "10.0.0.1:443"
         join:
           method: kubernetes
-          token: "bot-access-prober-gazelle-cicdprod"
-          audience: "test.teleport.giantswarm.io"
+          token: "bot-access-prober-cluster-a"
+          audience: "teleport.example.com"
       targets:
       - name: eks
         kind: kube

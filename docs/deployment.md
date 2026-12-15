@@ -9,23 +9,23 @@ Everything that names the host cluster or the Teleport cluster is a value. The c
 A complete values file for one host cluster and one Teleport cluster:
 
 ```yaml
-instance: gazelle-cicdprod
+instance: cluster-a
 ciliumNetworkPolicy:
-  enabled: true          # set by the app platform where Cilium runs; set it yourself with Flux
+  enabled: true          # where the host cluster runs Cilium
 backends:
 - name: teleport-test    # the backend's name: a metric label, and the sidecar is driver-teleport-test
   kind: teleport         # the only kind
   teleport:
-    proxyServer: test.teleport.giantswarm.io:443   # a DNS name, not an IP address
+    proxyServer: teleport.example.com:443   # a DNS name, not an IP address
     join:
       method: kubernetes                     # the only method
-      token: bot-access-prober-gazelle-cicdprod  # the name of the join token, not a secret
-      audience: test.teleport.giantswarm.io  # the Teleport cluster's name
+      token: bot-access-prober-cluster-a  # the name of the join token, not a secret
+      audience: teleport.example.com  # the Teleport cluster's name
     credentialTTL: 20m                       # default 20m
     renewalInterval: 5m                      # default 5m, shorter than credentialTTL
   targets:
   - name: eks
-    ref: test.teleport.giantswarm.io         # the Kubernetes cluster's name in Teleport
+    ref: teleport.example.com         # the Kubernetes cluster's name in Teleport
     kind: kube
     params:
       namespace: access-prober
@@ -36,7 +36,7 @@ backends:
 - `backends` (required, at least one): each backend gets its own driver sidecar, its own ServiceAccount token volume with its own `audience`, and its own loopback ports (backend number `i`, from 0, uses 9090+10i to 9092+10i). Unknown keys in a backend are rejected by the values schema.
 - `targets` are copied unchanged into the prober's config; the README's [Targets and their `ref`](../README.md#targets-and-their-ref) and [What a target needs for `kube-api`](../README.md#what-a-target-needs-for-kube-api) say what they mean. A target's `ref` defaults to its `name`. The driver of a backend is started with one `--target` per distinct `ref` of its `kube` targets, so every backend needs at least one `kube` target.
 - `interval` (30s) and `timeout` (20s) are the prober's.
-- `monitoring.enabled` (true) renders a `PodMonitor` where the cluster has the `monitoring.coreos.com/v1` API; `monitoring.tenant` (`giantswarm`) is its `observability.giantswarm.io/tenant` label, see [Metrics in Grafana Cloud](#metrics-in-grafana-cloud).
+- `monitoring.enabled` (true) renders a `PodMonitor` where the cluster has the `monitoring.coreos.com/v1` API; `monitoring.tenant` (`giantswarm`) is its `observability.giantswarm.io/tenant` label, see [Metrics](#metrics).
 - `ciliumNetworkPolicy.enabled` renders a `CiliumNetworkPolicy` where the cluster has the `cilium.io/v2` API: egress only to DNS and to each backend's proxy (by name, with `toFQDNs`, on the proxy's port), ingress only to the metrics port 8080 from inside the cluster. The prober needs no access to the host cluster's API, and the pod mounts no API token.
 - `image`, `drivers.teleport.image` and `registry.domain` default to the images of the chart's own version; `resources` and `drivers.teleport.resources` set the requests and limits. The chart's README (`helm/access-prober/README.md`) lists every value.
 
@@ -49,7 +49,7 @@ The values schema rejects, before anything is installed, the values the prober o
 
 ### `instance`
 
-The prober's config has an optional top-level `instance` (lowercase letters, digits and dashes) that names this prober installation; the chart requires it and sets it from the value of the same name. It is hashed into the name of the object the `kube-api` check writes on a target (`probe-<10 hex>`), so it is not visible in the name, but it keeps one installation's objects apart from another's on the same target. Without it, two probers that use the same backend and target names on one target overwrite each other's ConfigMap. Name it after the host cluster, for example `gazelle-cicdprod`.
+The prober's config has an optional top-level `instance` (lowercase letters, digits and dashes) that names this prober installation; the chart requires it and sets it from the value of the same name. It is hashed into the name of the object the `kube-api` check writes on a target (`probe-<10 hex>`), so it is not visible in the name, but it keeps one installation's objects apart from another's on the same target. Without it, two probers that use the same backend and target names on one target overwrite each other's ConfigMap. Name it after the host cluster, for example `cluster-a`.
 
 ### Versions
 
@@ -57,7 +57,7 @@ Both images carry the chart's version as their tag. `access_prober_backend_info`
 
 ## What the Teleport side must hold
 
-Teleport's resources live in `giantswarm/teleport-fleet`, for the test cluster under `kubernetes/envs/test/templates/`, one file per resource:
+The Teleport cluster needs the resources below. They are shown as resources of the Teleport Kubernetes operator; create them with `tctl` instead if that is how you manage Teleport.
 
 - A **label on every target**: each Kubernetes cluster the prober checks must carry the Teleport label `access-prober-target: 'true'` (a label of the cluster as Teleport registers it, set where its Teleport agent is configured), because the role below matches on it. A target without it is not reachable for the bot, and its probe fails.
 - A **role** that gives the bot what the checks need on the targets: the clusters with that label, as the Kubernetes group `access-prober`, which the target binds to a Role in the check's namespace (see [What a target needs for `kube-api`](../README.md#what-a-target-needs-for-kube-api)), and `list` and `read` on `kube_cluster`. The group has rights only where a RoleBinding names it.
@@ -103,7 +103,7 @@ Teleport's resources live in `giantswarm/teleport-fleet`, for the test cluster u
   apiVersion: resources.teleport.dev/v2
   kind: TeleportProvisionToken
   metadata:
-    name: bot-access-prober-gazelle-cicdprod
+    name: bot-access-prober-cluster-a
     namespace: teleport
   spec:
     bot_name: access-prober
@@ -113,7 +113,7 @@ Teleport's resources live in `giantswarm/teleport-fleet`, for the test cluster u
       - service_account: access-prober:access-prober
       type: oidc
       oidc:
-        issuer: https://irsa.cicdprod.awsprod.gigantic.io
+        issuer: https://oidc.example.com
         insecure_allow_http_issuer: false
     roles:
     - Bot
@@ -136,11 +136,11 @@ kubectl get --raw "/api/v1/namespaces/access-prober/pods/<pod>:8080/proxy/metric
 
 ## Adding a second host cluster
 
-One more join token in teleport-fleet, named for the new host and naming its issuer, and one more install on the host (in workload-clusters-fleet, the same files with the host's `instance` and the new `join.token`). The role, the bot and the targets stay as they are: the bot joins from several hosts with one token each.
+One more join token on the Teleport cluster, named for the new host and naming its issuer, and one more install on the host, with the same values except the host's `instance` and the new `join.token`. The role, the bot and the targets stay as they are: the bot joins from several hosts with one token each.
 
 ## A host on another provider
 
-The pod side is the same on every provider: the driver joins with a ServiceAccount token of the pod whose audience is the Teleport cluster's name, and the chart values do not change. What differs is the host's join token in teleport-fleet, which has to tell Teleport how to verify that token.
+The pod side is the same on every provider: the driver joins with a ServiceAccount token of the pod whose audience is the Teleport cluster's name, and the chart values do not change. What differs is the host's join token on the Teleport cluster, which has to tell Teleport how to verify that token.
 
 Read the host's issuer:
 
@@ -159,11 +159,11 @@ kubectl get --raw /.well-known/openid-configuration
 
 A host that should join with a cloud identity (`iam`, `azure`, `gcp`) instead of its ServiceAccount token needs a new join method: one entry in the driver's accepted join methods, one in the chart schema's `join.method` enum, and one branch in each of the chart's three join templates (`access-prober.teleport.joinVolume`, `joinVolumeMount` and `joinEnv` in `templates/_helpers.tpl`).
 
-## Metrics in Grafana Cloud
+## Metrics
 
-The prober serves its metrics on port 8080 (`/metrics`). On a Giant Swarm cluster the `PodMonitor` has the label `observability.giantswarm.io/tenant: giantswarm`, so the cluster's Alloy scrapes it into the installation's Mimir, tenant `giantswarm`, with the platform labels (`cluster_id`, `installation`, …). Without that label (or `application.giantswarm.io/team`), Alloy silently does not scrape it.
+The prober serves its metrics on port 8080 (`/metrics`); the README's [Reading results](../README.md#reading-results) says what they mean. With `monitoring.enabled`, the chart renders a `PodMonitor` for that port where the cluster has the `monitoring.coreos.com/v1` API, for any Prometheus Operator–compatible scraper.
 
-Raw series do not leave the installation. Recording rules in `giantswarm/prometheus-rules` (`access-prober.grafana-cloud.rules.yml`, labelled `giantswarm.io/remote-write-target: grafana-cloud`) record six `aggregation:access_prober_*` series, and the `mimir-to-grafana-cloud` Prometheus of each management cluster reads the `giantswarm` tenant and remote-writes those to Grafana Cloud. That is why the default tenant is `giantswarm`: with another tenant the series stay on the installation. The rules produce nothing where no prober runs.
+The `PodMonitor` carries the label `observability.giantswarm.io/tenant`, set from `monitoring.tenant`. On Giant Swarm clusters this label selects the tenant the series are stored in, and a `PodMonitor` without it is not scraped. Elsewhere it does nothing unless your scraper selects on it.
 
 ## Moving to another host cluster
 
