@@ -555,7 +555,7 @@
       "id": 1,
       "type": "state-timeline",
       "title": "Check status",
-      "description": "One row per backend, target, client version and check, followed by the installation and cluster the prober runs on. skipped means the prober's own driver did not answer, so the prober could not tell; it is yellow, never green. unsupported means the backend lacks a capability the check needs. The reason for a fail is not in the metrics: read the prober's log on the prober's cluster.",
+      "description": "One row per backend, target, client version and check, followed by the installation and cluster the prober runs on. skipped means the prober's own driver did not answer, so the prober could not tell; it is yellow, never green. unsupported means the backend lacks a capability the check needs. The reason for a fail is not in the metrics: read the prober's log on the prober's cluster. When two statuses are recorded at once, as for about a minute while the prober's pod is replaced, the row shows the worse one: fail, then skipped, then unsupported, then pass.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -633,7 +633,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "label_replace(1 * max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"pass\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 2 * max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"fail\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 4 * max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"skipped\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 8 * max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"unsupported\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}), \"client\", \" ($1)\", \"client_version\", \"(.+)\")",
+          "expr": "label_replace(2 * (max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"fail\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) == 1) or 4 * (max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"skipped\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) == 1) or 8 * (max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"unsupported\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) == 1) or 1 * (max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"pass\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) == 1), \"client\", \" ($1)\", \"client_version\", \"(.+)\")",
           "legendFormat": "{{backend}} / {{target}}{{client}} / {{check}} · {{installation}}/{{cluster_id}}",
           "range": true,
           "instant": false,
@@ -645,7 +645,7 @@
       "id": 2,
       "type": "state-timeline",
       "title": "Backend session",
-      "description": "State of the driver's own session with each backend, not of any target. unreachable: the backend cannot be reached. rejected: the backend answers but refuses the session, for example a locked bot or a failed join. unknown: the driver sent no state or did not answer, or the session is recovering after an outage (at most two minutes). A state other than healthy does not skip any check. The reason is in the driver's log: kubectl logs <pod> -c driver-<backend>.",
+      "description": "State of the driver's own session with each backend, not of any target. unreachable: the backend cannot be reached. rejected: the backend answers but refuses the session, for example a locked bot or a failed join. unknown: the driver sent no state or did not answer, or the session is recovering after an outage (at most two minutes). A state other than healthy does not skip any check. The reason is in the driver's log: kubectl logs <pod> -c driver-<backend>. When two states are recorded at once, as for about a minute while the prober's pod is replaced, the row shows the worse one: rejected, then unreachable, then unknown, then healthy.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -723,7 +723,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "1 * max by (installation, cluster_id, backend) (aggregation:access_prober_backend_state{state=\"healthy\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 2 * max by (installation, cluster_id, backend) (aggregation:access_prober_backend_state{state=\"unreachable\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 4 * max by (installation, cluster_id, backend) (aggregation:access_prober_backend_state{state=\"rejected\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 8 * max by (installation, cluster_id, backend) (aggregation:access_prober_backend_state{state=\"unknown\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"})",
+          "expr": "4 * (max by (installation, cluster_id, backend) (aggregation:access_prober_backend_state{state=\"rejected\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) == 1) or 2 * (max by (installation, cluster_id, backend) (aggregation:access_prober_backend_state{state=\"unreachable\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) == 1) or 8 * (max by (installation, cluster_id, backend) (aggregation:access_prober_backend_state{state=\"unknown\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) == 1) or 1 * (max by (installation, cluster_id, backend) (aggregation:access_prober_backend_state{state=\"healthy\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) == 1)",
           "legendFormat": "{{backend}} · {{installation}}/{{cluster_id}}",
           "range": true,
           "instant": false,
