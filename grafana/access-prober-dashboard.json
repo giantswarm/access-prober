@@ -61,6 +61,20 @@
         "iconColor": "rgba(0, 211, 255, 1)",
         "name": "Annotations & Alerts",
         "type": "dashboard"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "enable": true,
+        "expr": "(max by (backend, component, version) (aggregation:access_prober_backend_info{backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) unless on (backend, component, version) last_over_time(aggregation:access_prober_backend_info{backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}[1h] offset 5m)) and on (backend, component) last_over_time(aggregation:access_prober_backend_info{backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}[1h] offset 5m)",
+        "hide": false,
+        "iconColor": "blue",
+        "name": "Backend version changes",
+        "tagKeys": "backend,component",
+        "textFormat": "{{backend}} {{component}} is now {{version}}",
+        "titleFormat": "Backend version changed"
       }
     ]
   },
@@ -69,14 +83,64 @@
   "fiscalYearStartMonth": 0,
   "graphTooltip": 2,
   "id": null,
-  "links": [],
+  "links": [
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": false,
+      "tags": [],
+      "targetBlank": true,
+      "title": "Reading results",
+      "tooltip": "What the statuses and states mean",
+      "type": "link",
+      "url": "https://github.com/giantswarm/access-prober#reading-results"
+    },
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": false,
+      "tags": [],
+      "targetBlank": true,
+      "title": "When a probe is not passing",
+      "tooltip": "Where to look when a check fails or is skipped",
+      "type": "link",
+      "url": "https://github.com/giantswarm/access-prober#when-a-probe-is-not-passing"
+    },
+    {
+      "asDropdown": false,
+      "icon": "dashboard",
+      "includeVars": false,
+      "keepTime": true,
+      "tags": [],
+      "targetBlank": false,
+      "title": "Teleport Exporter",
+      "tooltip": "Dashboard of the Teleport cluster's resources",
+      "type": "link",
+      "url": "/d/teleport-exporter/teleport-exporter"
+    }
+  ],
   "liveNow": false,
   "panels": [
     {
-      "id": 1,
-      "type": "state-timeline",
-      "title": "Check status",
-      "description": "One row per backend, target, client version and check. skipped is yellow, never green.",
+      "id": 100,
+      "type": "row",
+      "title": "Overview",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "panels": []
+    },
+    {
+      "id": 10,
+      "type": "stat",
+      "title": "Failing checks",
+      "description": "Checks whose last result is fail. \"no data\" means the prober reports nothing right now.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -85,6 +149,422 @@
         "defaults": {
           "color": {
             "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "color": "#808080",
+                  "index": 0,
+                  "text": "no data"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#808080",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "dark-red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 5,
+        "x": 0,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum(max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"fail\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"})) or vector(-1)",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "Skipped checks",
+      "description": "Checks the prober could not run because its own driver did not answer. A skipped check is never a pass.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "color": "#808080",
+                  "index": 0,
+                  "text": "no data"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#808080",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 5,
+        "x": 5,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum(max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"skipped\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"})) or vector(-1)",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "stat",
+      "title": "Backends not healthy",
+      "description": "Backends whose session is unreachable, rejected or unknown.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "color": "#808080",
+                  "index": 0,
+                  "text": "no data"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#808080",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "dark-red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 5,
+        "x": 10,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum(max by (installation, cluster_id, backend) (aggregation:access_prober_backend_state{state!=\"healthy\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"})) or vector(-1)",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Drivers down",
+      "description": "Backends whose driver does not answer the prober.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "color": "#808080",
+                  "index": 0,
+                  "text": "no data"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#808080",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "dark-red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 5,
+        "x": 15,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum(1 - min by (installation, cluster_id, backend) (aggregation:access_prober_driver_up{backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"})) or vector(-1)",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "stat",
+      "title": "Oldest result",
+      "description": "Age of the oldest check result as seen in Grafana Cloud. Keeps counting when results stop arriving. Red above 300 s; \"no data\" means no result in the selected time range.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "color": "dark-red",
+                  "index": 0,
+                  "text": "no data"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "dark-red",
+                "value": 300
+              }
+            ]
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "max(time() - max by (installation, cluster_id, backend, target, client_version, check) (last_over_time(aggregation:access_prober_check_last_run_timestamp_seconds{backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}[$__range]))) or vector(-1)",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 101,
+      "type": "row",
+      "title": "Status over time",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 5
+      },
+      "panels": []
+    },
+    {
+      "id": 1,
+      "type": "state-timeline",
+      "title": "Check status",
+      "description": "One row per backend, target, client version and check, followed by the installation and cluster the prober runs on. skipped means the prober's own driver did not answer, so the prober could not tell; it is yellow, never green. unsupported means the backend lacks a capability the check needs. The reason for a fail is not sent to Grafana Cloud: read the prober's log on the prober's cluster.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
           },
           "custom": {
             "fillOpacity": 80,
@@ -105,32 +585,23 @@
                   "text": "pass"
                 },
                 "2": {
-                  "color": "red",
+                  "color": "dark-red",
                   "index": 1,
                   "text": "fail"
                 },
-                "3": {
+                "4": {
                   "color": "yellow",
                   "index": 2,
                   "text": "skipped"
                 },
-                "4": {
-                  "color": "grey",
+                "8": {
+                  "color": "#808080",
                   "index": 3,
                   "text": "unsupported"
                 }
               }
             }
-          ],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "transparent",
-                "value": null
-              }
-            ]
-          }
+          ]
         },
         "overrides": []
       },
@@ -138,7 +609,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 0
+        "y": 6
       },
       "options": {
         "alignValue": "left",
@@ -162,9 +633,10 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "1 * max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"pass\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 2 * max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"fail\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 3 * max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"skipped\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 4 * max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"unsupported\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"})",
-          "legendFormat": "{{backend}} / {{target}} {{client_version}} / {{check}}",
+          "expr": "label_replace(1 * max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"pass\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 2 * max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"fail\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 4 * max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"skipped\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 8 * max by (installation, cluster_id, backend, target, client_version, check) (aggregation:access_prober_check_status{status=\"unsupported\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}), \"client\", \" ($1)\", \"client_version\", \"(.+)\")",
+          "legendFormat": "{{backend}} / {{target}}{{client}} / {{check}} · {{installation}}/{{cluster_id}}",
           "range": true,
+          "instant": false,
           "refId": "A"
         }
       ]
@@ -173,7 +645,7 @@
       "id": 2,
       "type": "state-timeline",
       "title": "Backend session",
-      "description": "State of the prober's session with each backend.",
+      "description": "State of the driver's own session with each backend, not of any target. unreachable: the backend cannot be reached. rejected: the backend answers but refuses the session, for example a locked bot or a failed join. unknown: the driver sent no state or did not answer, or the session is recovering after an outage (at most two minutes). A state other than healthy does not skip any check. The reason is in the driver's log: kubectl logs <pod> -c driver-<backend>.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -181,7 +653,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "purple"
           },
           "custom": {
             "fillOpacity": 80,
@@ -202,128 +675,28 @@
                   "text": "healthy"
                 },
                 "2": {
-                  "color": "orange",
+                  "color": "dark-orange",
                   "index": 1,
                   "text": "unreachable"
                 },
-                "3": {
-                  "color": "red",
+                "4": {
+                  "color": "dark-red",
                   "index": 2,
                   "text": "rejected"
                 },
-                "4": {
-                  "color": "grey",
+                "8": {
+                  "color": "#808080",
                   "index": 3,
                   "text": "unknown"
                 }
               }
             }
-          ],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "transparent",
-                "value": null
-              }
-            ]
-          }
+          ]
         },
         "overrides": []
       },
       "gridPos": {
         "h": 6,
-        "w": 24,
-        "x": 0,
-        "y": 10
-      },
-      "options": {
-        "alignValue": "left",
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "mergeValues": true,
-        "rowHeight": 0.9,
-        "showValue": "auto",
-        "tooltip": {
-          "mode": "single",
-          "sort": "none"
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "editorMode": "code",
-          "expr": "1 * max by (installation, cluster_id, backend) (aggregation:access_prober_backend_state{state=\"healthy\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 2 * max by (installation, cluster_id, backend) (aggregation:access_prober_backend_state{state=\"unreachable\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 3 * max by (installation, cluster_id, backend) (aggregation:access_prober_backend_state{state=\"rejected\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 4 * max by (installation, cluster_id, backend) (aggregation:access_prober_backend_state{state=\"unknown\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"})",
-          "legendFormat": "{{backend}}",
-          "range": true,
-          "refId": "A"
-        }
-      ]
-    },
-    {
-      "id": 3,
-      "type": "state-timeline",
-      "title": "Driver answering",
-      "description": "Whether the driver of each backend answers.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "custom": {
-            "fillOpacity": 80,
-            "lineWidth": 0,
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            }
-          },
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "color": "red",
-                  "index": 0,
-                  "text": "down"
-                },
-                "1": {
-                  "color": "green",
-                  "index": 1,
-                  "text": "up"
-                }
-              }
-            }
-          ],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 1
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 5,
         "w": 24,
         "x": 0,
         "y": 16
@@ -350,18 +723,112 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "min by (installation, cluster_id, backend) (aggregation:access_prober_driver_up{backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"})",
-          "legendFormat": "{{backend}}",
+          "expr": "1 * max by (installation, cluster_id, backend) (aggregation:access_prober_backend_state{state=\"healthy\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 2 * max by (installation, cluster_id, backend) (aggregation:access_prober_backend_state{state=\"unreachable\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 4 * max by (installation, cluster_id, backend) (aggregation:access_prober_backend_state{state=\"rejected\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}) + 8 * max by (installation, cluster_id, backend) (aggregation:access_prober_backend_state{state=\"unknown\", backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"})",
+          "legendFormat": "{{backend}} · {{installation}}/{{cluster_id}}",
           "range": true,
+          "instant": false,
           "refId": "A"
         }
       ]
     },
     {
+      "id": 3,
+      "type": "state-timeline",
+      "title": "Driver answering",
+      "description": "Whether the driver of each backend answers the prober. While it is down, every check of that backend reads skipped.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          },
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 0,
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            }
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "dark-red",
+                  "index": 0,
+                  "text": "down"
+                },
+                "1": {
+                  "color": "green",
+                  "index": 1,
+                  "text": "up"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 24,
+        "x": 0,
+        "y": 22
+      },
+      "options": {
+        "alignValue": "left",
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "mergeValues": true,
+        "rowHeight": 0.9,
+        "showValue": "auto",
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "min by (installation, cluster_id, backend) (aggregation:access_prober_driver_up{backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"})",
+          "legendFormat": "{{backend}} · {{installation}}/{{cluster_id}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 102,
+      "type": "row",
+      "title": "Versions",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 27
+      },
+      "panels": []
+    },
+    {
       "id": 4,
       "type": "state-timeline",
       "title": "Backend version",
-      "description": "A version change shows as one series ending and another starting.",
+      "description": "One row per backend, component and version. A version change shows as one row ending and another starting, and as a blue marker on every panel.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -392,35 +859,26 @@
                 }
               }
             }
-          ],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "blue",
-                "value": null
-              }
-            ]
-          }
+          ]
         },
         "overrides": []
       },
       "gridPos": {
         "h": 6,
-        "w": 24,
+        "w": 10,
         "x": 0,
-        "y": 21
+        "y": 28
       },
       "options": {
         "alignValue": "left",
         "legend": {
           "displayMode": "list",
           "placement": "bottom",
-          "showLegend": true
+          "showLegend": false
         },
         "mergeValues": true,
         "rowHeight": 0.9,
-        "showValue": "auto",
+        "showValue": "never",
         "tooltip": {
           "mode": "single",
           "sort": "none"
@@ -436,6 +894,7 @@
           "expr": "max by (backend, component, version) (aggregation:access_prober_backend_info{backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"})",
           "legendFormat": "{{backend}} {{component}} {{version}}",
           "range": true,
+          "instant": false,
           "refId": "A"
         }
       ]
@@ -443,8 +902,8 @@
     {
       "id": 5,
       "type": "table",
-      "title": "Driver version",
-      "description": "Driver and backend kind per backend.",
+      "title": "Versions",
+      "description": "Backend and driver versions as last reported.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -456,16 +915,17 @@
             "cellOptions": {
               "type": "auto"
             },
-            "inspect": false
+            "inspect": false,
+            "minWidth": 100
           }
         },
         "overrides": []
       },
       "gridPos": {
         "h": 6,
-        "w": 24,
-        "x": 0,
-        "y": 27
+        "w": 14,
+        "x": 10,
+        "y": 28
       },
       "options": {
         "cellHeight": "sm",
@@ -478,12 +938,12 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "max by (installation, cluster_id, backend, backend_kind, driver_version) (aggregation:access_prober_backend_info{backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"})",
+          "expr": "max by (installation, cluster_id, backend, backend_kind, component, version, driver_version) (aggregation:access_prober_backend_info{backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"})",
           "legendFormat": "__auto",
           "range": false,
+          "instant": true,
           "refId": "A",
-          "format": "table",
-          "instant": true
+          "format": "table"
         }
       ],
       "transformations": [
@@ -493,10 +953,41 @@
             "excludeByName": {
               "Time": true,
               "Value": true
+            },
+            "indexByName": {
+              "backend": 0,
+              "backend_kind": 1,
+              "component": 2,
+              "version": 3,
+              "driver_version": 4,
+              "installation": 5,
+              "cluster_id": 6
+            },
+            "renameByName": {
+              "backend": "Backend",
+              "backend_kind": "Kind",
+              "component": "Component",
+              "version": "Version",
+              "driver_version": "Driver version",
+              "installation": "Prober installation",
+              "cluster_id": "Prober cluster"
             }
           }
         }
       ]
+    },
+    {
+      "id": 103,
+      "type": "row",
+      "title": "Timing",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 34
+      },
+      "panels": []
     },
     {
       "id": 6,
@@ -519,15 +1010,6 @@
             "fillOpacity": 0,
             "showPoints": "never",
             "spanNulls": false
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
           }
         },
         "overrides": []
@@ -536,7 +1018,7 @@
         "h": 8,
         "w": 16,
         "x": 0,
-        "y": 33
+        "y": 35
       },
       "options": {
         "legend": {
@@ -556,9 +1038,10 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "aggregation:access_prober_check_duration_seconds{backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}",
-          "legendFormat": "{{backend}} / {{target}} {{client_version}} / {{check}}",
+          "expr": "label_replace(aggregation:access_prober_check_duration_seconds{backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}, \"client\", \" ($1)\", \"client_version\", \"(.+)\")",
+          "legendFormat": "{{backend}} / {{target}}{{client}} / {{check}} · {{installation}}/{{cluster_id}}",
           "range": true,
+          "instant": false,
           "refId": "A"
         }
       ]
@@ -567,17 +1050,28 @@
       "id": 7,
       "type": "stat",
       "title": "Result age",
-      "description": "Age of the last probe result as seen in Grafana Cloud. The series passes through a rule evaluation and a remote write, so it is older than on the installation. Red above 300 s.",
+      "description": "Age of each check's last result as seen in Grafana Cloud. The result passes through a rule evaluation and a remote write and the prober runs each check once a minute, so up to about 90 s is normal. Keeps counting when results stop arriving. Red above 300 s; \"no data\" means no result in the selected time range.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "s",
           "color": {
             "mode": "thresholds"
           },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "color": "dark-red",
+                  "index": 0,
+                  "text": "no data"
+                }
+              }
+            }
+          ],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -586,11 +1080,12 @@
                 "value": null
               },
               {
-                "color": "red",
+                "color": "dark-red",
                 "value": 300
               }
             ]
-          }
+          },
+          "unit": "s"
         },
         "overrides": []
       },
@@ -598,12 +1093,12 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 33
+        "y": 35
       },
       "options": {
         "colorMode": "background",
         "graphMode": "none",
-        "justifyMode": "auto",
+        "justifyMode": "center",
         "orientation": "auto",
         "reduceOptions": {
           "calcs": [
@@ -621,9 +1116,10 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "time() - max by (installation, cluster_id, backend, target, check) (aggregation:access_prober_check_last_run_timestamp_seconds{backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"})",
-          "legendFormat": "{{backend}} / {{target}} / {{check}}",
-          "range": true,
+          "expr": "label_replace(time() - max by (installation, cluster_id, backend, target, client_version, check) (last_over_time(aggregation:access_prober_check_last_run_timestamp_seconds{backend=~\"$backend\", installation=~\"$installation\", cluster_id=~\"$cluster_id\"}[$__range])), \"client\", \" ($1)\", \"client_version\", \"(.+)\") or on () vector(-1)",
+          "legendFormat": "{{backend}} / {{target}}{{client}} / {{check}} · {{installation}}/{{cluster_id}}",
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]

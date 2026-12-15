@@ -36,9 +36,20 @@ Six series arrive. Every one also carries `installation`, `cluster_id`,
 
 In Grafana Cloud, go to Dashboards, then New, then Import, and upload
 `grafana/access-prober-dashboard.json`. When asked for the data source, pick the
-Prometheus data source that the Teleport dashboard uses.
+Prometheus data source that the Teleport dashboard uses. When the dashboard
+already exists, Grafana says so; choose to overwrite it.
 
 The dashboard is edited in Grafana Cloud after the import. It is not deployed
 from git, so a change made there must be exported back into
 `grafana/access-prober-dashboard.json`, or it is lost the next time the file is
 imported.
+
+Two things to keep when editing:
+
+- The state timelines use the colour mode "Single color" (`fixed`), and the
+  value mappings give each state its text and colour. With the colour mode
+  "From thresholds" and "Merge equal consecutive values" on, Grafana ignores the
+  value mappings and every state shows as one bar labelled `-∞+`.
+- The stats in the overview row and "Result age" end in `or vector(-1)`, mapped
+  to "no data". Without it a missing series shows in the colour of the lowest
+  threshold, which is green.
