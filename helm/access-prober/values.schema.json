@@ -255,7 +255,7 @@
         },
         "instance": {
             "type": "string",
-            "description": "Required. Names this installation, normally after the host cluster (for example `gazelle-cicdprod`). The prober hashes it into the names of the objects it writes on a target, so two installations probing one target do not overwrite each other's. Lowercase letters, digits and dashes.",
+            "description": "Required. Names this installation, normally after the host cluster (for example `cluster-a`). The prober hashes it into the names of the objects it writes on a target, so two installations probing one target do not overwrite each other's. Lowercase letters, digits and dashes.",
             "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
         },
         "interval": {
@@ -275,7 +275,7 @@
                 },
                 "tenant": {
                     "type": "string",
-                    "description": "The `observability.giantswarm.io/tenant` label of the PodMonitor. The Grafana Cloud path reads the series of the default tenant, `giantswarm`."
+                    "description": "The `observability.giantswarm.io/tenant` label of the PodMonitor. On Giant Swarm clusters it selects the tenant the series are stored in."
                 }
             }
         },

@@ -822,7 +822,7 @@ func TestEmptyBackendStateIsUnknown(t *testing.T) {
 
 func TestProbeIDCarriesInstance(t *testing.T) {
 	for _, tc := range []struct{ instance, want string }{
-		{"gazelle-cicdprod", "gazelle-cicdprod/b/t/c"},
+		{"cluster-a", "cluster-a/b/t/c"},
 		{"", "b/t/c"},
 	} {
 		t.Run("instance="+tc.instance, func(t *testing.T) {

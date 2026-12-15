@@ -24,7 +24,7 @@ tests:
             params:
               expectUser: bot-access-prober
               namespace: access-prober
-            ref: test.teleport.giantswarm.io
+            ref: teleport.example.com
         instance: ats
         interval: 30s
         listenAddress: :8080
