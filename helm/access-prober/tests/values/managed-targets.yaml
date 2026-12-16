@@ -1,0 +1,38 @@
+# Switches managed kube targets on and adds one managed target beside the
+# backend's existing one. Helm replaces a list instead of merging it, so
+# `backends` restates the whole list of ../../ci/ci-values.yaml.
+managedTargets:
+  kube:
+    enabled: true
+    impersonate:
+      users:
+      - bot-access-prober
+      groups:
+      - access-prober
+backends:
+- name: teleport-test
+  kind: teleport
+  teleport:
+    proxyServer: teleport.example.com:443
+    join:
+      method: kubernetes
+      token: bot-access-prober-cluster-a
+      audience: teleport.example.com
+    credentialTTL: 20m
+    renewalInterval: 5m
+  targets:
+  - name: eks
+    ref: teleport.example.com
+    kind: kube
+    params:
+      namespace: access-prober
+      expectUser: bot-access-prober
+  - name: tka-0-13-0
+    ref: access-prober-ats-tka-0-13-0
+    kind: kube
+    source: managed
+    clientKind: teleport-kube-agent
+    clientVersion: 18.11.12
+    params:
+      namespace: access-prober-probe
+      expectUser: bot-access-prober

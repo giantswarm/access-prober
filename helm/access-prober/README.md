@@ -22,6 +22,11 @@ Runs backend-neutral access checks against Kubernetes targets through a Teleport
 | drivers.teleport.image.name | string | `"giantswarm/access-prober-driver-teleport"` | The Teleport driver's image, below `registry.domain`. It contains tbot. |
 | drivers.teleport.image.tag | string | `""` | The Teleport driver's image tag. Empty is the chart's appVersion. |
 | drivers.teleport.resources | object | `{"limits":{"cpu":"250m","memory":"384Mi"},"requests":{"cpu":"100m","memory":"192Mi"}}` | Requests and limits of each Teleport driver sidecar, tbot included. |
+| managedTargets.kube.enabled | bool | `false` | Render what managed kube targets stand on: a namespace for the target releases, a namespace for the probe's ConfigMaps and the narrowed rights of both. The chart renders no agent: each target is a release of the `teleport-kube-agent` chart installed beside this one. See docs/deployment.md. |
+| managedTargets.kube.namespace | string | `"access-prober-targets"` | The namespace of the target releases, created by this chart. It must differ from `probeNamespace` and from the release namespace. |
+| managedTargets.kube.probeNamespace | string | `"access-prober-probe"` | The namespace of the probe's ConfigMaps, created by this chart. It must differ from `namespace` and from the release namespace. |
+| managedTargets.kube.impersonate.users | list | `[]` | Required when enabled. The Kubernetes users the targets may impersonate, by name: the bot's user. |
+| managedTargets.kube.impersonate.groups | list | `[]` | Required when enabled. The Kubernetes groups the targets may impersonate, by name: the probe group. `system:authenticated`, which Teleport always adds, is added to them. |
 | resources | object | `{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"25m","memory":"32Mi"}}` | Requests and limits of the prober container. |
 | monitoring.enabled | bool | `true` | Render a PodMonitor for the metrics port, when the cluster has the monitoring.coreos.com/v1 API. |
 | monitoring.tenant | string | `"giantswarm"` | The `observability.giantswarm.io/tenant` label of the PodMonitor. On Giant Swarm clusters it selects the tenant the series are stored in. |

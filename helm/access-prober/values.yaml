@@ -29,7 +29,7 @@ interval: 30s
 timeout: 20s
 
 # @schema item: object; itemRequired: [name, kind, targets]
-# @schema itemProperties: {name: {type: string, description: "The backend's name in the prober config, a metric label: lowercase letters, digits and dashes, at most 56 so that the container driver-<name> stays within 63.", pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", maxLength: 56}, kind: {type: string, description: "The kind of driver: teleport is the only one."}, teleport: {type: object, description: "The Teleport driver's settings.", required: [proxyServer, join], properties: {proxyServer: {type: string, description: "host:port of the Teleport proxy. The host must be a DNS name, not an IP address: the network policy allows it by name.", pattern: "^[-.a-zA-Z0-9]*[a-zA-Z][-.a-zA-Z0-9]*:[0-9]+$"}, join: {type: object, description: "How tbot joins the Teleport cluster.", required: [method, token, audience], properties: {method: {type: string, description: "The join method: kubernetes, with the pod's ServiceAccount token, is the only one.", enum: [kubernetes]}, token: {type: string, description: "The name of the Teleport join token (not a secret).", minLength: 1}, audience: {type: string, description: "The audience of the ServiceAccount token: the Teleport cluster's name.", minLength: 1}}}, credentialTTL: {type: string, description: "TTL of the credentials tbot requests, a Go duration. Default 20m."}, renewalInterval: {type: string, description: "How often tbot renews them, a Go duration shorter than credentialTTL. Default 5m."}}}, targets: {type: array, description: "The prober's targets for this backend, copied unchanged into its config.", items: {type: object, required: [name, kind], properties: {name: {type: string, pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"}, ref: {type: string}, kind: {type: string, enum: [kube, node]}, source: {type: string, enum: [existing]}, clientKind: {type: string}, clientVersion: {type: string}, params: {type: object, additionalProperties: {type: string}}}}}}
+# @schema itemProperties: {name: {type: string, description: "The backend's name in the prober config, a metric label: lowercase letters, digits and dashes, at most 56 so that the container driver-<name> stays within 63.", pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", maxLength: 56}, kind: {type: string, description: "The kind of driver: teleport is the only one."}, teleport: {type: object, description: "The Teleport driver's settings.", required: [proxyServer, join], properties: {proxyServer: {type: string, description: "host:port of the Teleport proxy. The host must be a DNS name, not an IP address: the network policy allows it by name.", pattern: "^[-.a-zA-Z0-9]*[a-zA-Z][-.a-zA-Z0-9]*:[0-9]+$"}, join: {type: object, description: "How tbot joins the Teleport cluster.", required: [method, token, audience], properties: {method: {type: string, description: "The join method: kubernetes, with the pod's ServiceAccount token, is the only one.", enum: [kubernetes]}, token: {type: string, description: "The name of the Teleport join token (not a secret).", minLength: 1}, audience: {type: string, description: "The audience of the ServiceAccount token: the Teleport cluster's name.", minLength: 1}}}, credentialTTL: {type: string, description: "TTL of the credentials tbot requests, a Go duration. Default 20m."}, renewalInterval: {type: string, description: "How often tbot renews them, a Go duration shorter than credentialTTL. Default 5m."}}}, targets: {type: array, description: "The prober's targets for this backend, copied unchanged into its config.", items: {type: object, required: [name, kind], properties: {name: {type: string, pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"}, ref: {type: string}, kind: {type: string, enum: [kube, node]}, source: {type: string, enum: [existing, managed]}, clientKind: {type: string}, clientVersion: {type: string}, params: {type: object, additionalProperties: {type: string}}}}}}
 # -- Required, at least one. The backends the prober checks through. Each gets a
 # driver sidecar of its `kind`, `teleport` being the only one; see
 # docs/deployment.md for an example item.
@@ -50,6 +50,33 @@ drivers:
       limits:
         cpu: 250m
         memory: 384Mi
+
+managedTargets:
+  kube:
+    # -- Render what managed kube targets stand on: a namespace for the target
+    # releases, a namespace for the probe's ConfigMaps and the narrowed rights
+    # of both. The chart renders no agent: each target is a release of the
+    # `teleport-kube-agent` chart installed beside this one. See
+    # docs/deployment.md.
+    enabled: false
+    # @schema pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$; maxLength: 63
+    # -- The namespace of the target releases, created by this chart. It must
+    # differ from `probeNamespace` and from the release namespace.
+    namespace: access-prober-targets
+    # @schema pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$; maxLength: 63
+    # -- The namespace of the probe's ConfigMaps, created by this chart. It
+    # must differ from `namespace` and from the release namespace.
+    probeNamespace: access-prober-probe
+    impersonate:
+      # @schema item: string
+      # -- Required when enabled. The Kubernetes users the targets may
+      # impersonate, by name: the bot's user.
+      users: []
+      # @schema item: string
+      # -- Required when enabled. The Kubernetes groups the targets may
+      # impersonate, by name: the probe group. `system:authenticated`, which
+      # Teleport always adds, is added to them.
+      groups: []
 
 # -- Requests and limits of the prober container.
 resources:

@@ -326,3 +326,152 @@ tests:
   asserts:
   - failedTemplate:
       errorPattern: "at '/backends/0/teleport/proxyServer': .*pattern"
+
+# Managed kube targets.
+
+- it: rejects a managed target while managed kube targets are off
+  template: deployment.yaml
+  set:
+    managedTargets.kube.enabled: false
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: teleport.example.com:443
+        join:
+          method: kubernetes
+          token: bot-access-prober-cluster-a
+          audience: teleport.example.com
+      targets:
+      - name: tka-0-13-0
+        kind: kube
+        source: managed
+        clientKind: teleport-kube-agent
+        clientVersion: 18.11.12
+  asserts:
+  - failedTemplate:
+      errorPattern: '^backends\[0\] target tka-0-13-0 has source managed, but managedTargets\.kube\.enabled is false'
+
+- it: rejects managed kube targets without users to impersonate
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.impersonate.users: []
+  asserts:
+  - failedTemplate:
+      errorPattern: '^managedTargets\.kube\.impersonate\.users is required when managedTargets\.kube\.enabled is true'
+
+- it: rejects managed kube targets without groups to impersonate
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.impersonate.groups: []
+  asserts:
+  - failedTemplate:
+      errorPattern: '^managedTargets\.kube\.impersonate\.groups is required when managedTargets\.kube\.enabled is true'
+
+- it: rejects a managed target without a client version
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: teleport.example.com:443
+        join:
+          method: kubernetes
+          token: bot-access-prober-cluster-a
+          audience: teleport.example.com
+      targets:
+      - name: tka-0-13-0
+        kind: kube
+        source: managed
+        clientKind: teleport-kube-agent
+  asserts:
+  - failedTemplate:
+      errorPattern: '^backends\[0\] target tka-0-13-0: source managed needs clientKind and clientVersion'
+
+- it: rejects a managed target without a client kind
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: teleport.example.com:443
+        join:
+          method: kubernetes
+          token: bot-access-prober-cluster-a
+          audience: teleport.example.com
+      targets:
+      - name: tka-0-13-0
+        kind: kube
+        source: managed
+        clientVersion: 18.11.12
+  asserts:
+  - failedTemplate:
+      errorPattern: '^backends\[0\] target tka-0-13-0: source managed needs clientKind and clientVersion'
+
+- it: rejects a targets namespace equal to the probe namespace
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.namespace: same
+    managedTargets.kube.probeNamespace: same
+  asserts:
+  - failedTemplate:
+      errorPattern: '^managedTargets\.kube\.namespace, probeNamespace and the release namespace must differ'
+
+- it: rejects a targets namespace equal to the release namespace
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  release:
+    namespace: access-prober-targets
+  asserts:
+  - failedTemplate:
+      errorPattern: '^managedTargets\.kube\.namespace, probeNamespace and the release namespace must differ'
+
+- it: rejects a probe namespace equal to the release namespace
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  release:
+    namespace: access-prober-probe
+  asserts:
+  - failedTemplate:
+      errorPattern: '^managedTargets\.kube\.namespace, probeNamespace and the release namespace must differ'
+
+- it: accepts the managed targets of the test values
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  asserts:
+  - notFailedTemplate: {}
+
+- it: rejects the target source discovered
+  template: deployment.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: teleport.example.com:443
+        join:
+          method: kubernetes
+          token: bot-access-prober-cluster-a
+          audience: teleport.example.com
+      targets:
+      - name: eks
+        kind: kube
+        source: discovered
+  asserts:
+  - failedTemplate:
+      errorPattern: "at '/backends/0/targets/0/source': .*value must be"

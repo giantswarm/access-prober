@@ -7,8 +7,19 @@
 # `app-tests-app-config-file` in .ats/main.yaml), and the helm-unittest suites
 # in ../tests use it as their shared values. On kind the pod cannot join the
 # Teleport cluster, as the cluster's ServiceAccount tokens are not trusted
-# there; the smoke tests rely on that.
+# there; the smoke tests rely on that. Managed kube targets are switched on, so
+# that the smoke tests find the namespaces and the rights they stand on; no
+# target uses them, and the suites that read this file see the same objects as
+# before, with the new templates' objects added.
 instance: ats
+managedTargets:
+  kube:
+    enabled: true
+    impersonate:
+      users:
+      - bot-access-prober
+      groups:
+      - access-prober
 backends:
 - name: teleport-test
   kind: teleport
