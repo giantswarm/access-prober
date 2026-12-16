@@ -326,3 +326,229 @@ tests:
   asserts:
   - failedTemplate:
       errorPattern: "at '/backends/0/teleport/proxyServer': .*pattern"
+
+# Managed kube targets.
+
+- it: rejects a managed target while managed kube targets are off
+  template: deployment.yaml
+  set:
+    managedTargets.kube.enabled: false
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: teleport.example.com:443
+        join:
+          method: kubernetes
+          token: bot-access-prober-cluster-a
+          audience: teleport.example.com
+      targets:
+      - name: tka-0-13-0
+        kind: kube
+        source: managed
+        clientKind: teleport-kube-agent
+        clientVersion: 18.11.12
+  asserts:
+  - failedTemplate:
+      errorPattern: '^backends\[0\] target tka-0-13-0 has source managed, but managedTargets\.kube\.enabled is false'
+
+- it: rejects managed kube targets without users to impersonate
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.impersonate.users: []
+  asserts:
+  - failedTemplate:
+      errorPattern: '^managedTargets\.kube\.impersonate\.users is required when managedTargets\.kube\.enabled is true'
+
+- it: rejects managed kube targets without groups to impersonate
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.impersonate.groups: []
+  asserts:
+  - failedTemplate:
+      errorPattern: '^managedTargets\.kube\.impersonate\.groups is required when managedTargets\.kube\.enabled is true'
+
+- it: rejects a managed target without a client version
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: teleport.example.com:443
+        join:
+          method: kubernetes
+          token: bot-access-prober-cluster-a
+          audience: teleport.example.com
+      targets:
+      - name: tka-0-13-0
+        kind: kube
+        source: managed
+        clientKind: teleport-kube-agent
+  asserts:
+  - failedTemplate:
+      errorPattern: '^backends\[0\] target tka-0-13-0: source managed needs clientKind and clientVersion'
+
+- it: rejects a managed target without a client kind
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: teleport.example.com:443
+        join:
+          method: kubernetes
+          token: bot-access-prober-cluster-a
+          audience: teleport.example.com
+      targets:
+      - name: tka-0-13-0
+        kind: kube
+        source: managed
+        clientVersion: 18.11.12
+  asserts:
+  - failedTemplate:
+      errorPattern: '^backends\[0\] target tka-0-13-0: source managed needs clientKind and clientVersion'
+
+- it: rejects a targets namespace equal to the probe namespace
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.namespace: same
+    managedTargets.kube.probeNamespace: same
+  asserts:
+  - failedTemplate:
+      errorPattern: '^managedTargets\.kube\.namespace, probeNamespace and the release namespace must differ'
+
+- it: rejects a targets namespace equal to the release namespace
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  release:
+    namespace: access-prober-targets
+  asserts:
+  - failedTemplate:
+      errorPattern: '^managedTargets\.kube\.namespace, probeNamespace and the release namespace must differ'
+
+- it: rejects a probe namespace equal to the release namespace
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  release:
+    namespace: access-prober-probe
+  asserts:
+  - failedTemplate:
+      errorPattern: '^managedTargets\.kube\.namespace, probeNamespace and the release namespace must differ'
+
+- it: accepts the managed targets of the test values
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  asserts:
+  - notFailedTemplate: {}
+
+- it: rejects the target source discovered
+  template: deployment.yaml
+  set:
+    backends:
+    - name: teleport-test
+      kind: teleport
+      teleport:
+        proxyServer: teleport.example.com:443
+        join:
+          method: kubernetes
+          token: bot-access-prober-cluster-a
+          audience: teleport.example.com
+      targets:
+      - name: eks
+        kind: kube
+        source: discovered
+  asserts:
+  - failedTemplate:
+      errorPattern: "at '/backends/0/targets/0/source': .*value must be"
+
+- it: rejects a system group other than system:authenticated to impersonate
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.impersonate.groups:
+    - access-prober
+    - system:masters
+  asserts:
+  - failedTemplate:
+      errorPattern: '^managedTargets\.kube\.impersonate\.groups must not list a system: group other than system:authenticated, found system:masters'
+
+- it: rejects a system user to impersonate
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.impersonate.users:
+    - bot-access-prober
+    - system:admin
+  asserts:
+  - failedTemplate:
+      errorPattern: '^managedTargets\.kube\.impersonate\.users must not list a system: user, found system:admin'
+
+- it: rejects groups with nothing besides system:authenticated
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.impersonate.groups:
+    - system:authenticated
+  asserts:
+  - failedTemplate:
+      errorPattern: '^managedTargets\.kube\.impersonate\.groups needs at least one group besides system:authenticated'
+
+- it: accepts system:authenticated beside a probe group
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.impersonate.groups:
+    - access-prober
+    - system:authenticated
+  asserts:
+  - notFailedTemplate: {}
+
+- it: does not check the impersonated names while managed kube targets are off
+  template: deployment.yaml
+  set:
+    managedTargets.kube.enabled: false
+    managedTargets.kube.impersonate.groups:
+    - system:masters
+  asserts:
+  - notFailedTemplate: {}
+
+- it: rejects an empty user to impersonate
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.impersonate.users:
+    - ""
+  asserts:
+  - failedTemplate:
+      errorPattern: "at '/managedTargets/kube/impersonate/users/0': "
+
+- it: rejects an empty group to impersonate
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.impersonate.groups:
+    - ""
+  asserts:
+  - failedTemplate:
+      errorPattern: "at '/managedTargets/kube/impersonate/groups/0': "

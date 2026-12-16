@@ -65,7 +65,8 @@
                                 "source": {
                                     "type": "string",
                                     "enum": [
-                                        "existing"
+                                        "existing",
+                                        "managed"
                                     ]
                                 }
                             }
@@ -261,6 +262,56 @@
         "interval": {
             "type": "string",
             "description": "How often each probe runs, a Go duration."
+        },
+        "managedTargets": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "kube": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean",
+                            "description": "Render what managed kube targets stand on: a namespace for the target releases, a namespace for the probe's ConfigMaps and the narrowed rights of both. The chart renders no agent: each target is a release of the `teleport-kube-agent` chart installed beside this one. See docs/deployment.md."
+                        },
+                        "impersonate": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "groups": {
+                                    "type": "array",
+                                    "description": "Required when enabled. The Kubernetes groups the targets may impersonate, by name: the probe group. `system:authenticated`, which Teleport always adds, is added to them. Not empty, and none that starts with `system:` besides that one; at least one other group is needed.",
+                                    "items": {
+                                        "type": "string",
+                                        "pattern": "^.+$"
+                                    }
+                                },
+                                "users": {
+                                    "type": "array",
+                                    "description": "Required when enabled. The Kubernetes users the targets may impersonate, by name: the bot's user. Not empty, and none that starts with `system:`.",
+                                    "items": {
+                                        "type": "string",
+                                        "pattern": "^.+$"
+                                    }
+                                }
+                            }
+                        },
+                        "namespace": {
+                            "type": "string",
+                            "description": "The namespace of the target releases, created by this chart. It must differ from `probeNamespace` and from the release namespace.",
+                            "maxLength": 63,
+                            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+                        },
+                        "probeNamespace": {
+                            "type": "string",
+                            "description": "The namespace of the probe's ConfigMaps, created by this chart. It must differ from `namespace` and from the release namespace.",
+                            "maxLength": 63,
+                            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+                        }
+                    }
+                }
+            }
         },
         "managementCluster": {
             "type": "string"

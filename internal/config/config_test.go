@@ -73,7 +73,7 @@ backends:
 	if err == nil {
 		t.Fatal("no error")
 	}
-	for _, want := range []string{"timeout", "Local", "address", "pod", "duplicate target", "managed"} {
+	for _, want := range []string{"timeout", "Local", "address", "pod", "duplicate target", "needs clientKind"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %q: %v", want, err)
 		}
@@ -155,5 +155,48 @@ func TestParseInstance(t *testing.T) {
 	}
 	if _, err := config.Parse([]byte("instance: Bad_Name\n" + base)); err == nil || !strings.Contains(err.Error(), "instance") {
 		t.Fatalf("want an error naming instance, got %v", err)
+	}
+}
+
+func TestParseManagedTarget(t *testing.T) {
+	cfg, err := config.Parse([]byte(`
+backends:
+  - name: b
+    driver: {address: "127.0.0.1:9090"}
+    targets:
+      - {name: tka-0-13-0, ref: access-prober-x-tka-0-13-0, kind: kube, source: managed, clientKind: teleport-kube-agent, clientVersion: 18.11.12}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cfg.Backends[0].Targets[0]
+	if got.Source != "managed" || got.ClientVersion != "18.11.12" {
+		t.Fatalf("target = %+v", got)
+	}
+}
+
+func TestParseManagedTargetNeedsClient(t *testing.T) {
+	_, err := config.Parse([]byte(`
+backends:
+  - name: b
+    driver: {address: "127.0.0.1:9090"}
+    targets:
+      - {name: demo, kind: kube, source: managed}
+`))
+	if err == nil || !strings.Contains(err.Error(), `source "managed" needs clientKind and clientVersion`) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestParseUnknownSource(t *testing.T) {
+	_, err := config.Parse([]byte(`
+backends:
+  - name: b
+    driver: {address: "127.0.0.1:9090"}
+    targets:
+      - {name: demo, kind: kube, source: discovered}
+`))
+	if err == nil || !strings.Contains(err.Error(), `source "discovered" is not supported, only "existing" or "managed"`) {
+		t.Fatalf("err = %v", err)
 	}
 }

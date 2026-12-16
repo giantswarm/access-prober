@@ -42,7 +42,7 @@ backends:
 
 The render fails, naming the value, when `instance` or `backends` is empty, when a backend's `kind` is not `teleport`, or when a backend has no `kube` target.
 
-The values schema rejects, before anything is installed, the values the prober or the driver would refuse at startup: an `instance`, backend `name` or target `name` that is not lowercase letters, digits and dashes; a backend `name` longer than 56 characters (its container, `driver-<name>`, may have at most 63); an empty `join.token` or `join.audience`; a target `kind` other than `kube` or `node`; a target `source` other than `existing`; and a `proxyServer` whose host is not a DNS name. The host must be a name, not an IP address, because the network policy allows the proxy by name (`toFQDNs`). Two rules the schema cannot express are checked only by the prober at startup, which then exits and restarts; as the Deployment is replaced rather than rolled, check them before an upgrade:
+The values schema rejects, before anything is installed, the values the prober or the driver would refuse at startup: an `instance`, backend `name` or target `name` that is not lowercase letters, digits and dashes; a backend `name` longer than 56 characters (its container, `driver-<name>`, may have at most 63); an empty `join.token` or `join.audience`; a target `kind` other than `kube` or `node`; a target `source` other than `existing` or `managed`; and a `proxyServer` whose host is not a DNS name. The host must be a name, not an IP address, because the network policy allows the proxy by name (`toFQDNs`). Two rules the schema cannot express are checked only by the prober at startup, which then exits and restarts; as the Deployment is replaced rather than rolled, check them before an upgrade:
 
 - `timeout` must be shorter than `interval`.
 - Backend names must be distinct, and so must the target names within a backend.
@@ -120,6 +120,119 @@ The Teleport cluster needs the resources below. They are shown as resources of t
   ```
 
 The token file is the only place that names the host's issuer; the chart knows only a join method, a token name and an audience. The token's name is not a secret: Teleport checks the pod's ServiceAccount token against the issuer, its audience (the Teleport cluster's name) and the allowed ServiceAccount.
+
+## Managed kube targets
+
+A managed target is a Kubernetes cluster registered in Teleport only to be probed, so that the prober can judge how Teleport behaves with one client version. It is a Teleport kube agent: a separate Helm release of the real `teleport-kube-agent` chart (`oci://gsoci.azurecr.io/charts/giantswarm/teleport-kube-agent`), installed beside this chart on the host cluster, for example by Flux. This chart renders no agent. With `managedTargets.kube.enabled: true` it renders only what the agents stand on: two namespaces and narrowed rights. Each release pins one chart version, which fixes the agent version; the target's prober entry carries that agent version as its `clientVersion`.
+
+A target runs the chart's defaults. Only the values below differ from a real cluster's agent:
+
+| Value | Real cluster | Managed target | Why |
+|---|---|---|---|
+| `rbac.create` | `true` | `false` | The narrowed rights below replace the chart's wide ClusterRole. |
+| Replicas | 3, with a disruption budget | 1, disruption budget off | A budget of one on one replica would block node drains on the host. |
+| Join | `token` method, token value in a Secret | `kubernetes` method, the token's name only, a projected ServiceAccount token | No secret value is stored anywhere. |
+| `joinTokenSecret.name` | default | `<release name>-join-token` | Several releases share one namespace. |
+| Namespace | `kube-system` | `managedTargets.kube.namespace` | Keeps the chart's Secret rights away from everything else. |
+| Cluster name, proxy address | the cluster's own | a name per target and instance, and the test Teleport's address | |
+| Labels | the cluster's own | the labels below | The Teleport role selects the targets by them. |
+
+The release is named `access-prober-target-<chart version with dashes>` (its ServiceAccount has the same name), its cluster is registered in Teleport as `access-prober-<instance>-tka-<chart version with dashes>`, and the prober target is called `tka-<chart version with dashes>`:
+
+```yaml
+- name: tka-0-13-0
+  ref: access-prober-cluster-a-tka-0-13-0   # the cluster's name in Teleport
+  kind: kube
+  source: managed                          # needs clientKind and clientVersion
+  clientKind: teleport-kube-agent
+  clientVersion: 18.11.12                  # the agent's version, not the chart's
+  params:
+    namespace: access-prober-probe         # managedTargets.kube.probeNamespace
+    expectUser: bot-access-prober
+```
+
+### The values of a target release
+
+The same block is written twice in every target's values file: once at the root and once under `teleport-kube-agent:`. The chart's values schema accepts and ignores a key in the wrong place, and the layout changed between chart versions (0.10.8 reads the root, 0.11.1 and newer read `teleport-kube-agent:`). A block in only one layout would install the defaults on the other, the wide ClusterRole included. Shown for chart 0.13.0 on `cluster-a`, once:
+
+```yaml
+roles: kube
+proxyAddr: teleport.example.com:443
+kubeClusterName: access-prober-cluster-a-tka-0-13-0
+teleportClusterName: teleport.example.com
+joinParams:
+  method: kubernetes
+  tokenName: access-prober-target-cluster-a   # the join token below
+joinTokenSecret:
+  name: access-prober-target-0-13-0-join-token
+labels:
+  access-prober-target: "true"
+  access-prober-source: managed
+  access-prober-instance: cluster-a
+  access-prober-chart-version: 0.13.0
+  access-prober-client-version: 18.11.12
+rbac:
+  create: false
+highAvailability:
+  replicaCount: 1
+  podDisruptionBudget:
+    enabled: false
+```
+
+Chart 0.10.8 has no `teleportClusterName`; its root block also sets `extraEnv`, `extraVolumes` and `extraVolumeMounts` to mount a projected ServiceAccount token with the Teleport cluster's name as audience and to point `KUBERNETES_TOKEN_PATH` at it.
+
+Render every release with its values before it is deployed, and check the output; the check holds for every version:
+
+```bash
+helm template access-prober-target-0-13-0 oci://gsoci.azurecr.io/charts/giantswarm/teleport-kube-agent \
+  --version 0.13.0 --namespace access-prober-targets --api-versions monitoring.coreos.com/v1 -f values.yaml
+```
+
+- no object of kind `ClusterRole` or `ClusterRoleBinding`;
+- one StatefulSet with `replicas: 1`, a `readinessProbe` on `/readyz` and a `livenessProbe` on `/healthz`;
+- no `PodDisruptionBudget`;
+- the image tag is the agent version;
+- the pod has the environment variable `KUBERNETES_TOKEN_PATH` and a projected ServiceAccount token with the Teleport cluster's name as audience, exactly once each;
+- the config's `kube_cluster_name`, `proxy_server`, join method and the five labels are as above;
+- one Secret named `<release name>-join-token` whose only content is the token's name.
+
+### What this chart creates on the host
+
+With `managedTargets.kube.enabled: true` the chart renders two Namespaces, `managedTargets.kube.namespace` (default `access-prober-targets`, for the target releases and nothing else) and `managedTargets.kube.probeNamespace` (default `access-prober-probe`, holding nothing but the probe's ConfigMaps), and these rights. The two namespaces and the release namespace must differ, and `impersonate.users` and `impersonate.groups` are required; the render fails otherwise. `system:authenticated` is always added to the groups, because Teleport adds it to every request. The render refuses an empty name, a user that starts with `system:`, a group that starts with `system:` other than `system:authenticated` (a group such as `system:masters` would let every ServiceAccount of the targets namespace act as cluster-admin), and a list of groups with nothing in it besides `system:authenticated`; the schema refuses empty names before that.
+
+| Subject | Right | Scope |
+|---|---|---|
+| ServiceAccounts of the targets namespace (the group `system:serviceaccounts:<namespace>`) | `impersonate` on users | Only the users of `impersonate.users`, by name. |
+| The same | `impersonate` on groups | Only the groups of `impersonate.groups` and `system:authenticated`, by name. |
+| The same | Secrets: `get`, `list`, `delete` | Only in the targets namespace. This is what the chart's post-delete hook needs, as `rbac.create: false` leaves out its Role. |
+| Each target's ServiceAccount (from the real chart, not this one) | Secrets: `create`, `get`, `update`, `patch` | Only in the targets namespace: the agent's state. |
+| The group of `impersonate.groups` (`access-prober`) | ConfigMaps: `create`, `get`, `update`, `delete` | Only in the probe namespace. |
+
+There is no impersonation of ServiceAccounts, no `get` on pods and no rule without `resourceNames` cluster-wide. The subject is the namespace's ServiceAccount group, not a list of names, so adding a version changes no rights; whoever can create a ServiceAccount in the targets namespace can therefore use the probe identity. The ClusterRole is `access-prober-target`, the Role of the delete hook `access-prober-target-hooks` and the Role of the probe `access-prober-probe` (names follow the chart's name). The prober itself gets none of this and still mounts no API token.
+
+### What the Teleport side must hold for managed targets
+
+- The label `access-prober-target: 'true'` on every target, and the role and bot above. The role of the previous section already selects the targets by it. The other labels (`access-prober-source: managed`, instance, chart version, agent version) let a role or the dashboard tell managed targets apart.
+- A **join token** with the system role `Kube` (not `Bot`), method `kubernetes`, and one `allow` line per target: `service_account: access-prober-targets:access-prober-target-<chart version with dashes>`. Adding a version adds a line.
+
+A join token with the role `Kube` is not bound to a Kubernetes cluster name, so whoever can use it can register a cluster under any name. That is a reason to keep such a token to a test Teleport cluster.
+
+### Adding and removing a version
+
+Two repositories change: the one that holds the host cluster's configuration and the one that holds the Teleport cluster's.
+
+- Host cluster configuration, to add a version: the three files of its release (a chart source pinned to the version, the release, and its values file as above), and one target entry in the values of this chart's release. The chart source carries no Renovate `# repo:` comment, so the pin is never bumped; to move to a newer chart, add a version. The target releases depend on this chart's release, which owns their namespace and rights.
+- **Keep Helm's release records out of the targets namespace.** Each target's release must store them in the prober's namespace (for Flux, `spec.storageNamespace` of its `HelmRelease` is the prober's namespace). The agents' Secret rights cover every Secret of the targets namespace, and the delete hook's Role can delete them, so records stored there could be rewritten or removed by an agent.
+- Teleport configuration, to add a version: one `allow` line in the join token.
+- To remove a version, delete the same three files, the target entry and the join token's line. The chart's post-delete hook removes the agent's state Secret, which is what the Role `access-prober-target-hooks` is for.
+- The list: one entry per chart version that a supported Giant Swarm release ships, and at most six. Pod security is the host cluster's own policy, and this chart sets none; a chart version whose pods the host's policy rejects is not added, and no exception is made for it. A version outside that rule is not added without asking the maintainers of this repository.
+
+### What to expect
+
+- **v18 agents read unhealthy in Teleport.** Teleport's Kubernetes health check asks for blanket impersonation rights, which the narrowed rights deny, so a v18 agent is shown as unhealthy ("missing required Kubernetes permissions"). This is accepted, not avoided. It does not affect serving, nor the pod's readiness. v17 agents have no such health check. Agents of every version, v17 included, log one warning at startup that they cannot impersonate at the cluster level, which is expected with the narrowed rights. A stored `health_check_config` named `default-kube` with a label expression can leave such clusters out of the check; this chart does not manage it.
+- **A target that does not come up fails its own release,** and only that one: the chart's readiness probe keeps a pod that has not connected from becoming Ready. The prober and the other targets are separate releases and are not affected.
+- **A restarting target reads `fail`** on the dashboard until it is back, not `skipped`.
+- **Switching managed targets off deletes the targets namespace and everything in it,** the target releases' objects included. Remove the target releases first: a target release that is uninstalled after its rights are gone (the targets switched off, or this chart's release removed first) hangs in its post-delete hook, because the hook's ServiceAccount may then not list Secrets. To end it, switch managed targets back on (or reinstall this chart's release) so the hook has its rights again and the uninstall finishes; if that is not possible, uninstall the target release without its hooks (`helm uninstall --no-hooks`, or `spec.uninstall.disableHooks: true` on a Flux `HelmRelease`) and delete the agent's state Secret, `<release name>-0-state`, by hand.
 
 ## Installing on a host cluster
 

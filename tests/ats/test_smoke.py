@@ -117,3 +117,42 @@ def test_driver_wired_and_pod_stable(kube_cluster: Cluster) -> None:
     pod.reload()
     restarts = {s["name"]: s["restartCount"] for s in pod.obj["status"]["containerStatuses"]}
     assert all(n == 0 for n in restarts.values()), f"containers restarted: {restarts}"
+
+
+@pytest.mark.smoke
+def test_managed_target_ground(kube_cluster: Cluster) -> None:
+    """The namespaces and rights the managed kube targets stand on exist.
+
+    The values (helm/access-prober/ci/ci-values.yaml) switch managed targets
+    on with the user bot-access-prober and the group access-prober, and the
+    default namespaces; no target uses them.
+    """
+    client = kube_cluster.kube_client
+    for name in ("access-prober-targets", "access-prober-probe"):
+        pykube.Namespace.objects(client).get_by_name(name)
+
+    role = pykube.ClusterRole.objects(client).get_by_name("access-prober-target")
+    assert role.obj["rules"] == [
+        {
+            "apiGroups": [""],
+            "resources": ["users"],
+            "verbs": ["impersonate"],
+            "resourceNames": ["bot-access-prober"],
+        },
+        {
+            "apiGroups": [""],
+            "resources": ["groups"],
+            "verbs": ["impersonate"],
+            "resourceNames": ["access-prober", "system:authenticated"],
+        },
+    ]
+
+    binding = pykube.ClusterRoleBinding.objects(client).get_by_name("access-prober-target")
+    assert binding.obj["roleRef"]["name"] == "access-prober-target"
+    assert binding.obj["subjects"] == [
+        {
+            "apiGroup": "rbac.authorization.k8s.io",
+            "kind": "Group",
+            "name": "system:serviceaccounts:access-prober-targets",
+        }
+    ]

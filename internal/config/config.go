@@ -17,6 +17,7 @@ const (
 	defaultTimeout       = 20 * time.Second
 	defaultListenAddress = ":8080"
 	sourceExisting       = "existing"
+	sourceManaged        = "managed"
 )
 
 var nameRE = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
@@ -175,8 +176,14 @@ func Parse(data []byte) (Config, error) {
 			if t.Kind != "kube" && t.Kind != "node" {
 				errs = append(errs, fmt.Errorf("backend %q target %q: kind %q must be \"kube\" or \"node\"", fb.Name, ft.Name, t.Kind))
 			}
-			if t.Source != sourceExisting {
-				errs = append(errs, fmt.Errorf("backend %q target %q: source %q is not supported, only %q", fb.Name, ft.Name, t.Source, sourceExisting))
+			switch t.Source {
+			case sourceExisting:
+			case sourceManaged:
+				if t.ClientKind == "" || t.ClientVersion == "" {
+					errs = append(errs, fmt.Errorf("backend %q target %q: source %q needs clientKind and clientVersion", fb.Name, ft.Name, t.Source))
+				}
+			default:
+				errs = append(errs, fmt.Errorf("backend %q target %q: source %q is not supported, only %q or %q", fb.Name, ft.Name, t.Source, sourceExisting, sourceManaged))
 			}
 			b.Targets = append(b.Targets, t)
 		}

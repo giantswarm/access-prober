@@ -1,0 +1,108 @@
+{{- include "access-prober.validate" . }}
+{{- if .Values.managedTargets.kube.enabled }}
+{{- $kube := .Values.managedTargets.kube }}
+# What the agents of the target releases may do on this cluster. The release
+# turns the chart's own ClusterRole off (rbac.create: false); this replaces it
+# with impersonation of the named users and groups and nothing else: no
+# ServiceAccounts, no pods, no rule without resourceNames.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "name" . }}-target
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: ["users"]
+  verbs: ["impersonate"]
+  resourceNames:
+  {{- $kube.impersonate.users | uniq | toYaml | nindent 2 }}
+- apiGroups: [""]
+  resources: ["groups"]
+  verbs: ["impersonate"]
+  resourceNames:
+  {{- include "access-prober.managedTargets.groups" . | nindent 2 }}
+---
+# The subject is the group of every ServiceAccount of the targets namespace, so
+# adding a target release changes no rights.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "name" . }}-target
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "name" . }}-target
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: system:serviceaccounts:{{ $kube.namespace }}
+---
+# What the post-delete hook of the real chart needs to remove an agent's state
+# Secret: rbac.create: false leaves out the Role the chart gives its hook.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "name" . }}-target-hooks
+  namespace: {{ $kube.namespace }}
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["get", "list", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "name" . }}-target-hooks
+  namespace: {{ $kube.namespace }}
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "name" . }}-target-hooks
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: system:serviceaccounts:{{ $kube.namespace }}
+---
+# What the probe does on a target: create, read, update and delete one
+# ConfigMap, in the probe namespace only. The groups are the configured ones,
+# the one the Teleport role maps the bot to; system:authenticated is never bound
+# here, as that would give the rights to every user.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "name" . }}-probe
+  namespace: {{ $kube.probeNamespace }}
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: ["configmaps"]
+  verbs: ["create", "get", "update", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "name" . }}-probe
+  namespace: {{ $kube.probeNamespace }}
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "name" . }}-probe
+subjects:
+{{- range $kube.impersonate.groups | uniq }}
+{{- if ne . "system:authenticated" }}
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- end }}

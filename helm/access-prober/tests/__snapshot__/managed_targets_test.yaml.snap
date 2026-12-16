@@ -1,0 +1,280 @@
+renders ciliumnetworkpolicy.yaml as before with managed targets off:
+  1: |
+    apiVersion: cilium.io/v2
+    kind: CiliumNetworkPolicy
+    metadata:
+      labels:
+        app: access-prober
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: access-prober
+        app.kubernetes.io/version: 0.0.1
+        application.giantswarm.io/team: shield
+        helm.sh/chart: access-prober-0.0.0-dev
+      name: access-prober
+      namespace: NAMESPACE
+    spec:
+      egress:
+        - toEndpoints:
+            - matchLabels:
+                k8s:io.kubernetes.pod.namespace: kube-system
+                k8s:k8s-app: kube-dns
+            - matchLabels:
+                k8s:io.kubernetes.pod.namespace: kube-system
+                k8s:k8s-app: coredns
+            - matchLabels:
+                k8s:io.kubernetes.pod.namespace: kube-system
+                k8s:k8s-app: k8s-dns-node-cache
+          toPorts:
+            - ports:
+                - port: "53"
+                  protocol: ANY
+                - port: "1053"
+                  protocol: ANY
+              rules:
+                dns:
+                  - matchPattern: '*'
+        - toFQDNs:
+            - matchName: teleport.example.com
+          toPorts:
+            - ports:
+                - port: "443"
+                  protocol: TCP
+      endpointSelector:
+        matchLabels:
+          app.kubernetes.io/instance: RELEASE-NAME
+          app.kubernetes.io/name: access-prober
+      ingress:
+        - fromEntities:
+            - cluster
+          toPorts:
+            - ports:
+                - port: "8080"
+                  protocol: TCP
+renders configmap.yaml as before with managed targets off:
+  1: |
+    apiVersion: v1
+    data:
+      config.yaml: |
+        backends:
+        - driver:
+            address: 127.0.0.1:9090
+          name: teleport-test
+          targets:
+          - kind: kube
+            name: eks
+            params:
+              expectUser: bot-access-prober
+              namespace: access-prober
+            ref: teleport.example.com
+        instance: ats
+        interval: 30s
+        listenAddress: :8080
+        timeout: 20s
+    kind: ConfigMap
+    metadata:
+      labels:
+        app: access-prober
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: access-prober
+        app.kubernetes.io/version: 0.0.1
+        application.giantswarm.io/team: shield
+        helm.sh/chart: access-prober-0.0.0-dev
+      name: access-prober
+      namespace: NAMESPACE
+renders deployment.yaml as before with managed targets off:
+  1: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      labels:
+        app: access-prober
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: access-prober
+        app.kubernetes.io/version: 0.0.1
+        application.giantswarm.io/team: shield
+        helm.sh/chart: access-prober-0.0.0-dev
+      name: access-prober
+      namespace: NAMESPACE
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          app.kubernetes.io/instance: RELEASE-NAME
+          app.kubernetes.io/name: access-prober
+      strategy:
+        type: Recreate
+      template:
+        metadata:
+          annotations:
+            app.giantswarm.io/config-checksum: c9fcac748296be7fa80240078159c0ef81332e064e4e78f6669e7ac42604af46
+          labels:
+            app: access-prober
+            app.kubernetes.io/instance: RELEASE-NAME
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/name: access-prober
+            app.kubernetes.io/version: 0.0.1
+            application.giantswarm.io/team: shield
+            helm.sh/chart: access-prober-0.0.0-dev
+        spec:
+          automountServiceAccountToken: false
+          containers:
+            - args:
+                - --config
+                - /etc/access-prober/config.yaml
+              image: gsoci.azurecr.io/giantswarm/access-prober:0.0.1
+              livenessProbe:
+                failureThreshold: 3
+                httpGet:
+                  path: /healthz
+                  port: metrics
+                periodSeconds: 10
+              name: prober
+              ports:
+                - containerPort: 8080
+                  name: metrics
+                  protocol: TCP
+              readinessProbe:
+                httpGet:
+                  path: /healthz
+                  port: metrics
+                periodSeconds: 10
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
+                requests:
+                  cpu: 25m
+                  memory: 32Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+                runAsGroup: 65532
+                runAsNonRoot: true
+                runAsUser: 65532
+                seccompProfile:
+                  type: RuntimeDefault
+              volumeMounts:
+                - mountPath: /etc/access-prober
+                  name: config
+                  readOnly: true
+            - args:
+                - --grpc-address
+                - 127.0.0.1:9090
+                - --http-address
+                - 127.0.0.1:9091
+                - --tbot-diag-address
+                - 127.0.0.1:9092
+                - --proxy-server
+                - teleport.example.com:443
+                - --join-method
+                - kubernetes
+                - --join-token
+                - bot-access-prober-cluster-a
+                - --credential-ttl
+                - 20m
+                - --renewal-interval
+                - 5m
+                - --tbot-path
+                - /usr/local/bin/tbot
+                - --state-dir
+                - /var/lib/access-prober/state
+                - --target
+                - teleport.example.com
+              env:
+                - name: KUBERNETES_TOKEN_PATH
+                  value: /var/run/secrets/tokens/join-sa-token
+              image: gsoci.azurecr.io/giantswarm/access-prober-driver-teleport:0.0.1
+              name: driver-teleport-test
+              resources:
+                limits:
+                  cpu: 250m
+                  memory: 384Mi
+                requests:
+                  cpu: 100m
+                  memory: 192Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+                runAsGroup: 65532
+                runAsNonRoot: true
+                runAsUser: 65532
+                seccompProfile:
+                  type: RuntimeDefault
+              volumeMounts:
+                - mountPath: /var/run/secrets/tokens
+                  name: join-0
+                  readOnly: true
+                - mountPath: /var/lib/access-prober
+                  name: state-0
+          securityContext:
+            fsGroup: 65532
+            runAsGroup: 65532
+            runAsNonRoot: true
+            runAsUser: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          serviceAccountName: access-prober
+          volumes:
+            - configMap:
+                name: access-prober
+              name: config
+            - name: join-0
+              projected:
+                sources:
+                  - serviceAccountToken:
+                      audience: teleport.example.com
+                      expirationSeconds: 600
+                      path: join-sa-token
+            - emptyDir:
+                medium: Memory
+                sizeLimit: 16Mi
+              name: state-0
+renders podmonitor.yaml as before with managed targets off:
+  1: |
+    apiVersion: monitoring.coreos.com/v1
+    kind: PodMonitor
+    metadata:
+      labels:
+        app: access-prober
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: access-prober
+        app.kubernetes.io/version: 0.0.1
+        application.giantswarm.io/team: shield
+        helm.sh/chart: access-prober-0.0.0-dev
+        observability.giantswarm.io/tenant: giantswarm
+      name: access-prober
+      namespace: NAMESPACE
+    spec:
+      podMetricsEndpoints:
+        - path: /metrics
+          port: metrics
+      selector:
+        matchLabels:
+          app.kubernetes.io/instance: RELEASE-NAME
+          app.kubernetes.io/name: access-prober
+renders serviceaccount.yaml as before with managed targets off:
+  1: |
+    apiVersion: v1
+    automountServiceAccountToken: false
+    kind: ServiceAccount
+    metadata:
+      labels:
+        app: access-prober
+        app.kubernetes.io/instance: RELEASE-NAME
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: access-prober
+        app.kubernetes.io/version: 0.0.1
+        application.giantswarm.io/team: shield
+        helm.sh/chart: access-prober-0.0.0-dev
+      name: access-prober
+      namespace: NAMESPACE

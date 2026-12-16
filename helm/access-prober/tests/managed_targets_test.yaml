@@ -1,0 +1,421 @@
+suite: managed targets
+templates:
+- ciliumnetworkpolicy.yaml
+- configmap.yaml
+- deployment.yaml
+- managed-targets-namespaces.yaml
+- managed-targets-rbac.yaml
+- podmonitor.yaml
+- serviceaccount.yaml
+values:
+- ../ci/ci-values.yaml
+tests:
+- it: renders the targets namespace and the probe namespace
+  template: managed-targets-namespaces.yaml
+  values:
+  - values/managed-targets.yaml
+  asserts:
+  - hasDocuments:
+      count: 2
+  - isKind:
+      of: Namespace
+    documentIndex: 0
+  - isKind:
+      of: Namespace
+    documentIndex: 1
+  - equal:
+      path: metadata.name
+      value: access-prober-targets
+    documentIndex: 0
+  - equal:
+      path: metadata.name
+      value: access-prober-probe
+    documentIndex: 1
+
+- it: names the namespaces and follows them with every namespaced object
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.namespace: a
+    managedTargets.kube.probeNamespace: b
+  template: managed-targets-rbac.yaml
+  asserts:
+  - equal:
+      path: subjects
+      value:
+      - apiGroup: rbac.authorization.k8s.io
+        kind: Group
+        name: system:serviceaccounts:a
+    documentIndex: 1
+  - equal:
+      path: metadata.namespace
+      value: a
+    documentIndex: 2
+  - equal:
+      path: metadata.namespace
+      value: a
+    documentIndex: 3
+  - equal:
+      path: subjects
+      value:
+      - apiGroup: rbac.authorization.k8s.io
+        kind: Group
+        name: system:serviceaccounts:a
+    documentIndex: 3
+  - equal:
+      path: metadata.namespace
+      value: b
+    documentIndex: 4
+  - equal:
+      path: metadata.namespace
+      value: b
+    documentIndex: 5
+
+- it: names the namespaces of the namespace objects
+  template: managed-targets-namespaces.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.namespace: a
+    managedTargets.kube.probeNamespace: b
+  asserts:
+  - equal:
+      path: metadata.name
+      value: a
+    documentIndex: 0
+  - equal:
+      path: metadata.name
+      value: b
+    documentIndex: 1
+
+- it: lets the targets impersonate the named users and groups only
+  template: managed-targets-rbac.yaml
+  values:
+  - values/managed-targets.yaml
+  asserts:
+  - isKind:
+      of: ClusterRole
+    documentIndex: 0
+  - equal:
+      path: metadata.name
+      value: access-prober-target
+    documentIndex: 0
+  - equal:
+      path: rules
+      value:
+      - apiGroups: [""]
+        resources: ["users"]
+        verbs: ["impersonate"]
+        resourceNames: ["bot-access-prober"]
+      - apiGroups: [""]
+        resources: ["groups"]
+        verbs: ["impersonate"]
+        resourceNames: ["access-prober", "system:authenticated"]
+    documentIndex: 0
+
+- it: binds that ClusterRole to the ServiceAccounts of the targets namespace
+  template: managed-targets-rbac.yaml
+  values:
+  - values/managed-targets.yaml
+  asserts:
+  - isKind:
+      of: ClusterRoleBinding
+    documentIndex: 1
+  - equal:
+      path: metadata.name
+      value: access-prober-target
+    documentIndex: 1
+  - equal:
+      path: roleRef
+      value:
+        apiGroup: rbac.authorization.k8s.io
+        kind: ClusterRole
+        name: access-prober-target
+    documentIndex: 1
+  - equal:
+      path: subjects
+      value:
+      - apiGroup: rbac.authorization.k8s.io
+        kind: Group
+        name: system:serviceaccounts:access-prober-targets
+    documentIndex: 1
+
+- it: lets the delete hook get, list and delete Secrets of the targets namespace
+  template: managed-targets-rbac.yaml
+  values:
+  - values/managed-targets.yaml
+  asserts:
+  - isKind:
+      of: Role
+    documentIndex: 2
+  - equal:
+      path: metadata.name
+      value: access-prober-target-hooks
+    documentIndex: 2
+  - equal:
+      path: metadata.namespace
+      value: access-prober-targets
+    documentIndex: 2
+  - equal:
+      path: rules
+      value:
+      - apiGroups: [""]
+        resources: ["secrets"]
+        verbs: ["get", "list", "delete"]
+    documentIndex: 2
+  - isKind:
+      of: RoleBinding
+    documentIndex: 3
+  - equal:
+      path: metadata.name
+      value: access-prober-target-hooks
+    documentIndex: 3
+  - equal:
+      path: metadata.namespace
+      value: access-prober-targets
+    documentIndex: 3
+  - equal:
+      path: roleRef
+      value:
+        apiGroup: rbac.authorization.k8s.io
+        kind: Role
+        name: access-prober-target-hooks
+    documentIndex: 3
+  - equal:
+      path: subjects
+      value:
+      - apiGroup: rbac.authorization.k8s.io
+        kind: Group
+        name: system:serviceaccounts:access-prober-targets
+    documentIndex: 3
+
+- it: lets the probe group manage ConfigMaps of the probe namespace
+  template: managed-targets-rbac.yaml
+  values:
+  - values/managed-targets.yaml
+  asserts:
+  - isKind:
+      of: Role
+    documentIndex: 4
+  - equal:
+      path: metadata.name
+      value: access-prober-probe
+    documentIndex: 4
+  - equal:
+      path: metadata.namespace
+      value: access-prober-probe
+    documentIndex: 4
+  - equal:
+      path: rules
+      value:
+      - apiGroups: [""]
+        resources: ["configmaps"]
+        verbs: ["create", "get", "update", "delete"]
+    documentIndex: 4
+  - isKind:
+      of: RoleBinding
+    documentIndex: 5
+  - equal:
+      path: metadata.name
+      value: access-prober-probe
+    documentIndex: 5
+  - equal:
+      path: metadata.namespace
+      value: access-prober-probe
+    documentIndex: 5
+  - equal:
+      path: roleRef
+      value:
+        apiGroup: rbac.authorization.k8s.io
+        kind: Role
+        name: access-prober-probe
+    documentIndex: 5
+  - equal:
+      path: subjects
+      value:
+      - apiGroup: rbac.authorization.k8s.io
+        kind: Group
+        name: access-prober
+    documentIndex: 5
+
+- it: renders exactly the cluster role, the binding and the two Roles with their bindings
+  template: managed-targets-rbac.yaml
+  values:
+  - values/managed-targets.yaml
+  asserts:
+  - hasDocuments:
+      count: 6
+
+- it: lists system:authenticated once when it is configured
+  template: managed-targets-rbac.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.impersonate.groups:
+    - access-prober
+    - system:authenticated
+  asserts:
+  - equal:
+      path: rules[1].resourceNames
+      value: ["access-prober", "system:authenticated"]
+    documentIndex: 0
+  - equal:
+      path: subjects
+      value:
+      - apiGroup: rbac.authorization.k8s.io
+        kind: Group
+        name: access-prober
+    documentIndex: 5
+
+- it: holds the managed target unchanged in the prober's config
+  template: configmap.yaml
+  values:
+  - values/managed-targets.yaml
+  asserts:
+  - equal:
+      path: data["config.yaml"]
+      value: |
+        backends:
+        - driver:
+            address: 127.0.0.1:9090
+          name: teleport-test
+          targets:
+          - kind: kube
+            name: eks
+            params:
+              expectUser: bot-access-prober
+              namespace: access-prober
+            ref: teleport.example.com
+          - clientKind: teleport-kube-agent
+            clientVersion: 18.11.12
+            kind: kube
+            name: tka-0-13-0
+            params:
+              expectUser: bot-access-prober
+              namespace: access-prober-probe
+            ref: access-prober-ats-tka-0-13-0
+            source: managed
+        instance: ats
+        interval: 30s
+        listenAddress: :8080
+        timeout: 20s
+
+- it: gives the driver the managed target's ref
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  asserts:
+  # The args end with one --target per distinct ref: the existing target's,
+  # then the managed target's.
+  - equal:
+      path: spec.template.spec.containers[1].args[22]
+      value: --target
+  - equal:
+      path: spec.template.spec.containers[1].args[23]
+      value: access-prober-ats-tka-0-13-0
+
+- it: keeps the prober's ServiceAccount without a token, and binds nothing to it
+  template: serviceaccount.yaml
+  values:
+  - values/managed-targets.yaml
+  asserts:
+  - equal:
+      path: automountServiceAccountToken
+      value: false
+
+- it: names the prober's ServiceAccount in no subject
+  template: managed-targets-rbac.yaml
+  values:
+  - values/managed-targets.yaml
+  asserts:
+  # The prober gets no access to the host API: no binding may name it. The
+  # exact subjects are asserted above; this states the intent on its own.
+  - notContains:
+      path: subjects
+      content:
+        kind: ServiceAccount
+        name: access-prober
+    documentIndex: 1
+  - notContains:
+      path: subjects
+      content:
+        kind: ServiceAccount
+        name: access-prober
+    documentIndex: 3
+  - notContains:
+      path: subjects
+      content:
+        kind: ServiceAccount
+        name: access-prober
+    documentIndex: 5
+
+- it: renders no managed target object with the switch off
+  set:
+    managedTargets.kube.enabled: false
+  asserts:
+  - hasDocuments:
+      count: 0
+    template: managed-targets-namespaces.yaml
+  - hasDocuments:
+      count: 0
+    template: managed-targets-rbac.yaml
+
+- it: renders ciliumnetworkpolicy.yaml as before with managed targets off
+  template: ciliumnetworkpolicy.yaml
+  capabilities:
+    apiVersions:
+    - monitoring.coreos.com/v1
+    - cilium.io/v2
+  set:
+    managedTargets.kube.enabled: false
+    ciliumNetworkPolicy.enabled: true
+  asserts:
+  - matchSnapshot: {}
+
+- it: renders configmap.yaml as before with managed targets off
+  template: configmap.yaml
+  capabilities:
+    apiVersions:
+    - monitoring.coreos.com/v1
+    - cilium.io/v2
+  set:
+    managedTargets.kube.enabled: false
+    ciliumNetworkPolicy.enabled: true
+  asserts:
+  - matchSnapshot: {}
+
+- it: renders deployment.yaml as before with managed targets off
+  template: deployment.yaml
+  capabilities:
+    apiVersions:
+    - monitoring.coreos.com/v1
+    - cilium.io/v2
+  set:
+    managedTargets.kube.enabled: false
+    ciliumNetworkPolicy.enabled: true
+  asserts:
+  - matchSnapshot: {}
+
+- it: renders podmonitor.yaml as before with managed targets off
+  template: podmonitor.yaml
+  capabilities:
+    apiVersions:
+    - monitoring.coreos.com/v1
+    - cilium.io/v2
+  set:
+    managedTargets.kube.enabled: false
+    ciliumNetworkPolicy.enabled: true
+  asserts:
+  - matchSnapshot: {}
+
+- it: renders serviceaccount.yaml as before with managed targets off
+  template: serviceaccount.yaml
+  capabilities:
+    apiVersions:
+    - monitoring.coreos.com/v1
+    - cilium.io/v2
+  set:
+    managedTargets.kube.enabled: false
+    ciliumNetworkPolicy.enabled: true
+  asserts:
+  - matchSnapshot: {}

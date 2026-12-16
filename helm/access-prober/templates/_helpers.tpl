@@ -90,7 +90,51 @@ shape of the values; this checks what it cannot.
 {{- if not (include "access-prober.teleport.targets" $b) -}}
 {{- fail (printf "backends[%d].targets needs at least one target of kind kube" $i) -}}
 {{- end -}}
+{{- range $b.targets -}}
+{{- if eq (.source | default "existing") "managed" -}}
+{{- if not $.Values.managedTargets.kube.enabled -}}
+{{- fail (printf "backends[%d] target %s has source managed, but managedTargets.kube.enabled is false" $i .name) -}}
 {{- end -}}
+{{- if not (and .clientKind .clientVersion) -}}
+{{- fail (printf "backends[%d] target %s: source managed needs clientKind and clientVersion" $i .name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- with .Values.managedTargets.kube -}}
+{{- if .enabled -}}
+{{- if not .impersonate.users -}}
+{{- fail "managedTargets.kube.impersonate.users is required when managedTargets.kube.enabled is true" -}}
+{{- end -}}
+{{- if not .impersonate.groups -}}
+{{- fail "managedTargets.kube.impersonate.groups is required when managedTargets.kube.enabled is true" -}}
+{{- end -}}
+{{- range .impersonate.users -}}
+{{- if hasPrefix "system:" . -}}
+{{- fail (printf "managedTargets.kube.impersonate.users must not list a system: user, found %s" .) -}}
+{{- end -}}
+{{- end -}}
+{{- range .impersonate.groups -}}
+{{- if and (hasPrefix "system:" .) (ne . "system:authenticated") -}}
+{{- fail (printf "managedTargets.kube.impersonate.groups must not list a system: group other than system:authenticated, found %s" .) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (without .impersonate.groups "system:authenticated") -}}
+{{- fail "managedTargets.kube.impersonate.groups needs at least one group besides system:authenticated" -}}
+{{- end -}}
+{{- if or (eq .namespace .probeNamespace) (eq .namespace $.Release.Namespace) (eq .probeNamespace $.Release.Namespace) -}}
+{{- fail "managedTargets.kube.namespace, probeNamespace and the release namespace must differ" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The Kubernetes groups the targets of managed kube targets may impersonate: the
+configured ones and system:authenticated, which Teleport always adds, once each.
+*/}}
+{{- define "access-prober.managedTargets.groups" -}}
+{{- append .Values.managedTargets.kube.impersonate.groups "system:authenticated" | uniq | toYaml -}}
 {{- end -}}
 
 {{/*

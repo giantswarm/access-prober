@@ -1,0 +1,19 @@
+{{- include "access-prober.validate" . }}
+{{- if .Values.managedTargets.kube.enabled }}
+# Where the target releases of the real teleport-kube-agent chart are installed.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.managedTargets.kube.namespace }}
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+---
+# Where the probe writes its ConfigMaps. It holds nothing else: the prober's
+# own namespace would let the probe group rewrite the prober's configuration.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.managedTargets.kube.probeNamespace }}
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+{{- end }}
