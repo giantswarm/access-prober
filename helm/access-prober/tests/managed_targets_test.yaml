@@ -156,6 +156,10 @@ tests:
   - equal:
       path: metadata.namespace
       value: access-prober-targets
+  # The agents need their API token: unlike the prober's own ServiceAccount,
+  # this one must not switch the token mount off.
+  - notExists:
+      path: automountServiceAccountToken
 
 - it: puts the targets' ServiceAccount in the configured targets namespace
   template: managed-targets-serviceaccount.yaml
