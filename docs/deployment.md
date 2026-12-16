@@ -162,7 +162,7 @@ kubeClusterName: access-prober-cluster-a-tka-0-13-0
 teleportClusterName: teleport.example.com
 joinParams:
   method: kubernetes
-  tokenName: access-prober-targets   # the join token below
+  tokenName: access-prober-target-cluster-a   # the join token below
 joinTokenSecret:
   name: access-prober-target-0-13-0-join-token
 labels:
@@ -198,7 +198,7 @@ helm template access-prober-target-0-13-0 oci://gsoci.azurecr.io/charts/giantswa
 
 ### What this chart creates on the host
 
-With `managedTargets.kube.enabled: true` the chart renders two Namespaces, `managedTargets.kube.namespace` (default `access-prober-targets`, for the target releases and nothing else) and `managedTargets.kube.probeNamespace` (default `access-prober-probe`, holding nothing but the probe's ConfigMaps), and these rights. The two namespaces and the release namespace must differ, and `impersonate.users` and `impersonate.groups` are required; the render fails otherwise. `system:authenticated` is always added to the groups, because Teleport adds it to every request.
+With `managedTargets.kube.enabled: true` the chart renders two Namespaces, `managedTargets.kube.namespace` (default `access-prober-targets`, for the target releases and nothing else) and `managedTargets.kube.probeNamespace` (default `access-prober-probe`, holding nothing but the probe's ConfigMaps), and these rights. The two namespaces and the release namespace must differ, and `impersonate.users` and `impersonate.groups` are required; the render fails otherwise. `system:authenticated` is always added to the groups, because Teleport adds it to every request. The render refuses an empty name, a user that starts with `system:`, a group that starts with `system:` other than `system:authenticated` (a group such as `system:masters` would let every ServiceAccount of the targets namespace act as cluster-admin), and a list of groups with nothing in it besides `system:authenticated`; the schema refuses empty names before that.
 
 | Subject | Right | Scope |
 |---|---|---|
@@ -222,6 +222,7 @@ A join token with the role `Kube` is not bound to a Kubernetes cluster name, so 
 Two repositories change: the one that holds the host cluster's configuration and the one that holds the Teleport cluster's.
 
 - Host cluster configuration, to add a version: the three files of its release (a chart source pinned to the version, the release, and its values file as above), and one target entry in the values of this chart's release. The chart source carries no Renovate `# repo:` comment, so the pin is never bumped; to move to a newer chart, add a version. The target releases depend on this chart's release, which owns their namespace and rights.
+- **Keep Helm's release records out of the targets namespace.** Each target's release must store them in the prober's namespace (for Flux, `spec.storageNamespace` of its `HelmRelease` is the prober's namespace). The agents' Secret rights cover every Secret of the targets namespace, and the delete hook's Role can delete them, so records stored there could be rewritten or removed by an agent.
 - Teleport configuration, to add a version: one `allow` line in the join token.
 - To remove a version, delete the same three files, the target entry and the join token's line. The chart's post-delete hook removes the agent's state Secret, which is what the Role `access-prober-target-hooks` is for.
 - The list: one entry per chart version that a supported Giant Swarm release ships, and at most six. A version outside that rule is not added without asking the maintainers of this repository.

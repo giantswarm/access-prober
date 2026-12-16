@@ -475,3 +475,80 @@ tests:
   asserts:
   - failedTemplate:
       errorPattern: "at '/backends/0/targets/0/source': .*value must be"
+
+- it: rejects a system group other than system:authenticated to impersonate
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.impersonate.groups:
+    - access-prober
+    - system:masters
+  asserts:
+  - failedTemplate:
+      errorPattern: '^managedTargets\.kube\.impersonate\.groups must not list a system: group other than system:authenticated, found system:masters'
+
+- it: rejects a system user to impersonate
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.impersonate.users:
+    - bot-access-prober
+    - system:admin
+  asserts:
+  - failedTemplate:
+      errorPattern: '^managedTargets\.kube\.impersonate\.users must not list a system: user, found system:admin'
+
+- it: rejects groups with nothing besides system:authenticated
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.impersonate.groups:
+    - system:authenticated
+  asserts:
+  - failedTemplate:
+      errorPattern: '^managedTargets\.kube\.impersonate\.groups needs at least one group besides system:authenticated'
+
+- it: accepts system:authenticated beside a probe group
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.impersonate.groups:
+    - access-prober
+    - system:authenticated
+  asserts:
+  - notFailedTemplate: {}
+
+- it: does not check the impersonated names while managed kube targets are off
+  template: deployment.yaml
+  set:
+    managedTargets.kube.enabled: false
+    managedTargets.kube.impersonate.groups:
+    - system:masters
+  asserts:
+  - notFailedTemplate: {}
+
+- it: rejects an empty user to impersonate
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.impersonate.users:
+    - ""
+  asserts:
+  - failedTemplate:
+      errorPattern: "at '/managedTargets/kube/impersonate/users/0': "
+
+- it: rejects an empty group to impersonate
+  template: deployment.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.impersonate.groups:
+    - ""
+  asserts:
+  - failedTemplate:
+      errorPattern: "at '/managedTargets/kube/impersonate/groups/0': "

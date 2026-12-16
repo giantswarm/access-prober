@@ -281,16 +281,18 @@
                             "properties": {
                                 "groups": {
                                     "type": "array",
-                                    "description": "Required when enabled. The Kubernetes groups the targets may impersonate, by name: the probe group. `system:authenticated`, which Teleport always adds, is added to them.",
+                                    "description": "Required when enabled. The Kubernetes groups the targets may impersonate, by name: the probe group. `system:authenticated`, which Teleport always adds, is added to them. Not empty, and none that starts with `system:` besides that one; at least one other group is needed.",
                                     "items": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "pattern": "^.+$"
                                     }
                                 },
                                 "users": {
                                     "type": "array",
-                                    "description": "Required when enabled. The Kubernetes users the targets may impersonate, by name: the bot's user.",
+                                    "description": "Required when enabled. The Kubernetes users the targets may impersonate, by name: the bot's user. Not empty, and none that starts with `system:`.",
                                     "items": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "pattern": "^.+$"
                                     }
                                 }
                             }

@@ -109,6 +109,19 @@ shape of the values; this checks what it cannot.
 {{- if not .impersonate.groups -}}
 {{- fail "managedTargets.kube.impersonate.groups is required when managedTargets.kube.enabled is true" -}}
 {{- end -}}
+{{- range .impersonate.users -}}
+{{- if hasPrefix "system:" . -}}
+{{- fail (printf "managedTargets.kube.impersonate.users must not list a system: user, found %s" .) -}}
+{{- end -}}
+{{- end -}}
+{{- range .impersonate.groups -}}
+{{- if and (hasPrefix "system:" .) (ne . "system:authenticated") -}}
+{{- fail (printf "managedTargets.kube.impersonate.groups must not list a system: group other than system:authenticated, found %s" .) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (without .impersonate.groups "system:authenticated") -}}
+{{- fail "managedTargets.kube.impersonate.groups needs at least one group besides system:authenticated" -}}
+{{- end -}}
 {{- if or (eq .namespace .probeNamespace) (eq .namespace $.Release.Namespace) (eq .probeNamespace $.Release.Namespace) -}}
 {{- fail "managedTargets.kube.namespace, probeNamespace and the release namespace must differ" -}}
 {{- end -}}

@@ -305,9 +305,14 @@ tests:
   values:
   - values/managed-targets.yaml
   asserts:
-  - contains:
-      path: spec.template.spec.containers[1].args
-      content: access-prober-ats-tka-0-13-0
+  # The args end with one --target per distinct ref: the existing target's,
+  # then the managed target's.
+  - equal:
+      path: spec.template.spec.containers[1].args[22]
+      value: --target
+  - equal:
+      path: spec.template.spec.containers[1].args[23]
+      value: access-prober-ats-tka-0-13-0
 
 - it: keeps the prober's ServiceAccount without a token, and binds nothing to it
   template: serviceaccount.yaml
@@ -317,6 +322,32 @@ tests:
   - equal:
       path: automountServiceAccountToken
       value: false
+
+- it: names the prober's ServiceAccount in no subject
+  template: managed-targets-rbac.yaml
+  values:
+  - values/managed-targets.yaml
+  asserts:
+  # The prober gets no access to the host API: no binding may name it. The
+  # exact subjects are asserted above; this states the intent on its own.
+  - notContains:
+      path: subjects
+      content:
+        kind: ServiceAccount
+        name: access-prober
+    documentIndex: 1
+  - notContains:
+      path: subjects
+      content:
+        kind: ServiceAccount
+        name: access-prober
+    documentIndex: 3
+  - notContains:
+      path: subjects
+      content:
+        kind: ServiceAccount
+        name: access-prober
+    documentIndex: 5
 
 - it: renders no managed target object with the switch off
   set:

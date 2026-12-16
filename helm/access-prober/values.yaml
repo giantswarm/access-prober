@@ -68,14 +68,14 @@ managedTargets:
     # must differ from `namespace` and from the release namespace.
     probeNamespace: access-prober-probe
     impersonate:
-      # @schema item: string
+      # @schema item: string; itemPattern: ^.+$
       # -- Required when enabled. The Kubernetes users the targets may
-      # impersonate, by name: the bot's user.
+      # impersonate, by name: the bot's user. Not empty, and none that starts with `system:`.
       users: []
-      # @schema item: string
+      # @schema item: string; itemPattern: ^.+$
       # -- Required when enabled. The Kubernetes groups the targets may
       # impersonate, by name: the probe group. `system:authenticated`, which
-      # Teleport always adds, is added to them.
+      # Teleport always adds, is added to them. Not empty, and none that starts with `system:` besides that one; at least one other group is needed.
       groups: []
 
 # -- Requests and limits of the prober container.
