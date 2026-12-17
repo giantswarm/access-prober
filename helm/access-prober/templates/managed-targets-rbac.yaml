@@ -1,7 +1,8 @@
 {{- include "access-prober.validate" . }}
 {{- if .Values.managedTargets.kube.enabled }}
 {{- $kube := .Values.managedTargets.kube }}
-# What the agents of the target releases may do on this cluster. The release
+# What the agents of the target releases may do on this cluster. They all run
+# as the ServiceAccount of managed-targets-serviceaccount.yaml. The release
 # turns the chart's own ClusterRole off (rbac.create: false); this replaces it
 # with impersonation of the named users and groups and nothing else: no
 # ServiceAccounts, no pods, no rule without resourceNames.
@@ -23,8 +24,9 @@ rules:
   resourceNames:
   {{- include "access-prober.managedTargets.groups" . | nindent 2 }}
 ---
-# The subject is the group of every ServiceAccount of the targets namespace, so
-# adding a target release changes no rights.
+# The subject is the targets' one ServiceAccount and nothing else: adding a
+# target release changes no rights, and another ServiceAccount of the targets
+# namespace gets none.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
@@ -36,12 +38,13 @@ roleRef:
   kind: ClusterRole
   name: {{ include "name" . }}-target
 subjects:
-- apiGroup: rbac.authorization.k8s.io
-  kind: Group
-  name: system:serviceaccounts:{{ $kube.namespace }}
+- kind: ServiceAccount
+  name: {{ include "name" . }}-target
+  namespace: {{ $kube.namespace }}
 ---
 # What the post-delete hook of the real chart needs to remove an agent's state
-# Secret: rbac.create: false leaves out the Role the chart gives its hook.
+# Secret: rbac.create: false leaves out the Role the chart gives its hook, and
+# with serviceAccount.create: false the hook runs as the targets' ServiceAccount.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -66,9 +69,9 @@ roleRef:
   kind: Role
   name: {{ include "name" . }}-target-hooks
 subjects:
-- apiGroup: rbac.authorization.k8s.io
-  kind: Group
-  name: system:serviceaccounts:{{ $kube.namespace }}
+- kind: ServiceAccount
+  name: {{ include "name" . }}-target
+  namespace: {{ $kube.namespace }}
 ---
 # What the probe does on a target: create, read, update and delete one
 # ConfigMap, in the probe namespace only. The groups are the configured ones,

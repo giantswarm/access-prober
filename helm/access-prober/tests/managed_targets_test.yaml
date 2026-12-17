@@ -5,6 +5,7 @@ templates:
 - deployment.yaml
 - managed-targets-namespaces.yaml
 - managed-targets-rbac.yaml
+- managed-targets-serviceaccount.yaml
 - podmonitor.yaml
 - serviceaccount.yaml
 values:
@@ -43,9 +44,9 @@ tests:
   - equal:
       path: subjects
       value:
-      - apiGroup: rbac.authorization.k8s.io
-        kind: Group
-        name: system:serviceaccounts:a
+      - kind: ServiceAccount
+        name: access-prober-target
+        namespace: a
     documentIndex: 1
   - equal:
       path: metadata.namespace
@@ -58,9 +59,9 @@ tests:
   - equal:
       path: subjects
       value:
-      - apiGroup: rbac.authorization.k8s.io
-        kind: Group
-        name: system:serviceaccounts:a
+      - kind: ServiceAccount
+        name: access-prober-target
+        namespace: a
     documentIndex: 3
   - equal:
       path: metadata.namespace
@@ -113,7 +114,7 @@ tests:
         resourceNames: ["access-prober", "system:authenticated"]
     documentIndex: 0
 
-- it: binds that ClusterRole to the ServiceAccounts of the targets namespace
+- it: binds that ClusterRole to the targets' one ServiceAccount and to no group
   template: managed-targets-rbac.yaml
   values:
   - values/managed-targets.yaml
@@ -135,10 +136,60 @@ tests:
   - equal:
       path: subjects
       value:
-      - apiGroup: rbac.authorization.k8s.io
-        kind: Group
-        name: system:serviceaccounts:access-prober-targets
+      - kind: ServiceAccount
+        name: access-prober-target
+        namespace: access-prober-targets
     documentIndex: 1
+
+- it: renders the one ServiceAccount every target release runs as
+  template: managed-targets-serviceaccount.yaml
+  values:
+  - values/managed-targets.yaml
+  asserts:
+  - hasDocuments:
+      count: 1
+  - isKind:
+      of: ServiceAccount
+  - equal:
+      path: metadata.name
+      value: access-prober-target
+  - equal:
+      path: metadata.namespace
+      value: access-prober-targets
+  # The agents need their API token: unlike the prober's own ServiceAccount,
+  # this one must not switch the token mount off.
+  - notExists:
+      path: automountServiceAccountToken
+
+- it: puts the targets' ServiceAccount in the configured targets namespace
+  template: managed-targets-serviceaccount.yaml
+  values:
+  - values/managed-targets.yaml
+  set:
+    managedTargets.kube.namespace: a
+    managedTargets.kube.probeNamespace: b
+  asserts:
+  - equal:
+      path: metadata.namespace
+      value: a
+
+- it: gives no rights to the group of all ServiceAccounts of the targets namespace
+  template: managed-targets-rbac.yaml
+  values:
+  - values/managed-targets.yaml
+  asserts:
+  - notContains:
+      path: subjects
+      content:
+        kind: Group
+      any: true
+    documentIndex: 1
+  - notContains:
+      path: subjects
+      content:
+        kind: Group
+      any: true
+    documentIndex: 3
 
 - it: lets the delete hook get, list and delete Secrets of the targets namespace
   template: managed-targets-rbac.yaml
@@ -184,9 +235,9 @@ tests:
   - equal:
       path: subjects
       value:
-      - apiGroup: rbac.authorization.k8s.io
-        kind: Group
-        name: system:serviceaccounts:access-prober-targets
+      - kind: ServiceAccount
+        name: access-prober-target
+        namespace: access-prober-targets
     documentIndex: 3
 
 - it: lets the probe group manage ConfigMaps of the probe namespace
@@ -359,6 +410,9 @@ tests:
   - hasDocuments:
       count: 0
     template: managed-targets-rbac.yaml
+  - hasDocuments:
+      count: 0
+    template: managed-targets-serviceaccount.yaml
 
 - it: renders ciliumnetworkpolicy.yaml as before with managed targets off
   template: ciliumnetworkpolicy.yaml
