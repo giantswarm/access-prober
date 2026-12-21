@@ -121,7 +121,7 @@ def test_driver_wired_and_pod_stable(kube_cluster: Cluster) -> None:
 
 @pytest.mark.smoke
 def test_managed_target_ground(kube_cluster: Cluster) -> None:
-    """The namespaces and rights the managed kube targets stand on exist.
+    """The namespaces, ServiceAccount and rights the managed kube targets stand on exist.
 
     The values (helm/access-prober/ci/ci-values.yaml) switch managed targets
     on with the user bot-access-prober and the group access-prober, and the
@@ -151,8 +151,12 @@ def test_managed_target_ground(kube_cluster: Cluster) -> None:
     assert binding.obj["roleRef"]["name"] == "access-prober-target"
     assert binding.obj["subjects"] == [
         {
-            "apiGroup": "rbac.authorization.k8s.io",
-            "kind": "Group",
-            "name": "system:serviceaccounts:access-prober-targets",
+            "kind": "ServiceAccount",
+            "name": "access-prober-target",
+            "namespace": "access-prober-targets",
         }
     ]
+
+    pykube.ServiceAccount.objects(client, namespace="access-prober-targets").get_by_name(
+        "access-prober-target"
+    )

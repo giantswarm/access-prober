@@ -54,10 +54,10 @@ drivers:
 managedTargets:
   kube:
     # -- Render what managed kube targets stand on: a namespace for the target
-    # releases, a namespace for the probe's ConfigMaps and the narrowed rights
-    # of both. The chart renders no agent: each target is a release of the
-    # `teleport-kube-agent` chart installed beside this one. See
-    # docs/deployment.md.
+    # releases, the one ServiceAccount they all run as, a namespace for the
+    # probe's ConfigMaps and the narrowed rights of both. The chart renders no
+    # agent: each target is a release of the `teleport-kube-agent` chart
+    # installed beside this one. See docs/deployment.md.
     enabled: false
     # @schema pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$; maxLength: 63
     # -- The namespace of the target releases, created by this chart. It must
